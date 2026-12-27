@@ -417,12 +417,14 @@ class ProjectManager(private val storage: StorageManager) {
 
   private fun friendlyTemplateLabel(templateId: String): String {
     return when (templateId) {
+      "base" -> "Base Template"
+      "php" -> "PHP Template"
       "blank" -> "Blank Website"
       "html_starter" -> "HTML Starter"
-      "bootstrap" -> "Bootstrap Starter"
-      "material" -> "Material Design Starter"
-      "vue" -> "Vue Starter"
-      "threejs" -> "Three.js Starter"
+      "bootstrap" -> "Bootstrap"
+      "material" -> "MDUI"
+      "vue" -> "Vue3"
+      "threejs" -> "Three.js"
       "imported" -> "Imported Website"
       else -> "Custom Website"
     }
@@ -430,6 +432,8 @@ class ProjectManager(private val storage: StorageManager) {
 
   private fun defaultIconForTemplate(templateId: String): String {
     return when (templateId) {
+      "base" -> "globe"
+      "php" -> "php"
       "blank" -> "code"
       "html_starter" -> "globe"
       "bootstrap" -> "layers"

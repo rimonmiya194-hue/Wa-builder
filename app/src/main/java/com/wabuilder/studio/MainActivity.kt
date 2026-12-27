@@ -19,7 +19,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import android.provider.OpenableColumns
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -28,6 +31,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.FileOutputStream
 
 class MainActivity : ComponentActivity(), WebAppBridge.HostCallbacks {
 
@@ -45,6 +50,8 @@ class MainActivity : ComponentActivity(), WebAppBridge.HostCallbacks {
 
   private var pendingExportProject: String = ""
   private var pendingExportIncludeMeta: Boolean = false
+  private var pendingImportProject: String = ""
+  private var pendingImportParentPath: String = ""
   private var pageReady = false
   private var lastInsetTop = 0
   private var lastInsetBottom = 0
@@ -119,6 +126,24 @@ class MainActivity : ComponentActivity(), WebAppBridge.HostCallbacks {
       }
     }
 
+  private val mediaImportLauncher =
+    registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+      if (uri == null || pendingImportProject.isBlank()) {
+        emitEvent("fileImportComplete", JSONObject().put("ok", false).put("cancelled", true))
+        return@registerForActivityResult
+      }
+      importUriIntoCurrentProject(uri, pendingImportProject, pendingImportParentPath)
+    }
+
+  private val singleFileImportLauncher =
+    registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+      if (uri == null || pendingImportProject.isBlank()) {
+        emitEvent("fileImportComplete", JSONObject().put("ok", false).put("cancelled", true))
+        return@registerForActivityResult
+      }
+      importUriIntoCurrentProject(uri, pendingImportProject, pendingImportParentPath)
+    }
+
   @SuppressLint("SetJavaScriptEnabled")
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -139,7 +164,7 @@ class MainActivity : ComponentActivity(), WebAppBridge.HostCallbacks {
         ViewGroup.LayoutParams.MATCH_PARENT,
         ViewGroup.LayoutParams.MATCH_PARENT
       )
-      setBackgroundColor(if (settingsManager.resolveEffectiveDark()) Color.parseColor("#0B1120") else Color.parseColor("#F8FAFC"))
+      setBackgroundColor(if (settingsManager.resolveEffectiveDark()) Color.parseColor("#121212") else Color.parseColor("#FFFFFF"))
     }
 
     webView = WebView(this).apply {
@@ -307,7 +332,7 @@ class MainActivity : ComponentActivity(), WebAppBridge.HostCallbacks {
     controller.isAppearanceLightNavigationBars = !isDark
     if (::rootContainer.isInitialized) {
       rootContainer.setBackgroundColor(
-        if (isDark) Color.parseColor("#0B1120") else Color.parseColor("#F8FAFC")
+        if (isDark) Color.parseColor("#121212") else Color.parseColor("#FFFFFF")
       )
     }
   }
@@ -361,10 +386,73 @@ class MainActivity : ComponentActivity(), WebAppBridge.HostCallbacks {
     }
   }
 
+  override fun requestMediaImport(projectName: String, parentRelPath: String) {
+    pendingImportProject = projectName
+    pendingImportParentPath = parentRelPath
+    runOnUiThread {
+      runCatching {
+        mediaImportLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+      }.onFailure {
+        emitEvent("fileImportComplete", JSONObject().put("ok", false).put("error", "Media picker is unavailable on this device."))
+      }
+    }
+  }
+
+  override fun requestSingleFileImport(projectName: String, parentRelPath: String) {
+    pendingImportProject = projectName
+    pendingImportParentPath = parentRelPath
+    runOnUiThread {
+      runCatching {
+        singleFileImportLauncher.launch(arrayOf("*/*"))
+      }.onFailure {
+        emitEvent("fileImportComplete", JSONObject().put("ok", false).put("error", "File picker is unavailable on this device."))
+      }
+    }
+  }
+
+  private fun importUriIntoCurrentProject(uri: Uri, projectName: String, parentRelPath: String) {
+    lifecycleScope.launch(Dispatchers.IO) {
+      val displayName = runCatching {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+          if (c.moveToFirst()) c.getString(0) else null
+        }
+      }.getOrNull() ?: "imported_file"
+      val mime = contentResolver.getType(uri) ?: StorageManager.guessMimeType(displayName)
+      val result = runCatching {
+        contentResolver.openInputStream(uri)?.use { input ->
+          fileOpsManager.importStreamIntoProject(projectName, parentRelPath, displayName, mime, input)
+        } ?: JSONObject().put("ok", false).put("error", "Could not open selected file.")
+      }.getOrElse {
+        JSONObject().put("ok", false).put("error", it.message ?: "Import failed.")
+      }
+      emitEvent("fileImportComplete", result)
+    }
+  }
+
+  override fun openFileExternal(projectName: String, relativePath: String): Boolean {
+    val pair = fileOpsManager.readProjectFileBytes(projectName, relativePath) ?: return false
+    val (fileName, bytes) = pair
+    return runCatching {
+      val dir = File(cacheDir, "open_external").apply { mkdirs() }
+      val tempFile = File(dir, StorageManager.sanitizeFolderName(fileName, "file"))
+      FileOutputStream(tempFile).use { it.write(bytes) }
+      val contentUri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", tempFile)
+      val mime = StorageManager.guessMimeType(fileName)
+      runOnUiThread {
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+          setDataAndType(contentUri, mime)
+          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivity(Intent.createChooser(intent, "Open with"))
+      }
+      true
+    }.getOrDefault(false)
+  }
+
   override fun openExternalUrl(url: String): Boolean {
     val uri = runCatching { Uri.parse(url.trim()) }.getOrNull() ?: return false
     val allowed = uri.scheme.equals("https", ignoreCase = true) &&
-      uri.host?.lowercase() in setOf("nihad.gt.tc", "www.nihad.gt.tc")
+      uri.host?.lowercase() in setOf("nihad.gt.tc", "www.nihad.gt.tc", "github.com", "docs.github.com", "venter.app", "hopweb.venter.app")
     if (!allowed) return false
     return runCatching {
       runOnUiThread {
@@ -411,6 +499,10 @@ class MainActivity : ComponentActivity(), WebAppBridge.HostCallbacks {
 
   override fun previewHide() {
     if (::previewOverlay.isInitialized) previewOverlay.hide()
+  }
+
+  override fun previewSetDesktopMode(enabled: Boolean) {
+    if (::previewOverlay.isInitialized) previewOverlay.setDesktopMode(enabled)
   }
 
   override fun clearWebViewCache(onComplete: () -> Unit) {

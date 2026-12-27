@@ -7,6 +7,9 @@ import android.provider.OpenableColumns
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.ZipInputStream
 
@@ -267,6 +270,127 @@ class ImportManager(
       .put("filesImported", total)
   }
 
+  fun cloneFromGitHub(
+    remoteUri: String,
+    branch: String,
+    localDirName: String,
+    username: String,
+    token: String,
+    onProgress: (Int, String) -> Unit
+  ): JSONObject {
+    val cleanUri = remoteUri.trim().removeSuffix("/").removeSuffix(".git")
+    val match = GITHUB_URL_REGEX.matchEntire(cleanUri)
+      ?: return JSONObject()
+        .put("ok", false)
+        .put("error", "Please enter a valid GitHub repository URL (e.g. https://github.com/owner/repo).")
+
+    val owner = match.groupValues[1]
+    val repo = match.groupValues[2]
+    val requestedBranch = branch.trim().ifBlank { "main" }
+    val targetName = localDirName.trim().ifBlank { repo }
+
+    val branchesToTry = if (branch.trim().isNotBlank()) listOf(requestedBranch) else listOf("main", "master")
+    val tempZip = File(context.cacheDir, "gh_clone_${System.currentTimeMillis()}.zip")
+
+    try {
+      var downloaded = false
+      var lastError = "Failed to download repository archive."
+
+      for (candidateBranch in branchesToTry) {
+        onProgress(10, "Connecting to GitHub ($owner/$repo@$candidateBranch)...")
+        val archiveUrl = "https://github.com/$owner/$repo/archive/refs/heads/$candidateBranch.zip"
+        val conn = (URL(archiveUrl).openConnection() as HttpURLConnection).apply {
+          requestMethod = "GET"
+          connectTimeout = 15000
+          readTimeout = 30000
+          instanceFollowRedirects = true
+          setRequestProperty("Accept", "application/zip")
+          setRequestProperty("User-Agent", "HopWeb/2.7.6")
+          val authSecret = token.trim()
+          if (authSecret.isNotBlank()) {
+            setRequestProperty("Authorization", "Bearer $authSecret")
+          }
+        }
+        try {
+          val code = conn.responseCode
+          if (code in 200..299) {
+            onProgress(30, "Downloading repository archive...")
+            conn.inputStream.use { input ->
+              FileOutputStream(tempZip).use { out ->
+                val buf = ByteArray(16 * 1024)
+                var total = 0L
+                while (true) {
+                  val r = input.read(buf)
+                  if (r <= 0) break
+                  total += r
+                  if (total > MAX_TOTAL_BYTES) {
+                    throw IllegalStateException("Repository archive exceeds 250 MB safety limit.")
+                  }
+                  out.write(buf, 0, r)
+                }
+              }
+            }
+            downloaded = true
+            break
+          } else if (code == 401 || code == 403) {
+            lastError = "GitHub denied access (HTTP $code). Check your Personal Access Token."
+            break
+          } else {
+            lastError = "GitHub returned HTTP $code for branch '$candidateBranch'."
+          }
+        } finally {
+          conn.disconnect()
+        }
+      }
+
+      if (!downloaded) {
+        return JSONObject().put("ok", false).put("error", lastError)
+      }
+
+      onProgress(55, "Extracting repository files...")
+      val result = importFromZip(Uri.fromFile(tempZip), targetName) { pct, msg ->
+        onProgress(55 + ((pct * 45) / 100), msg)
+      }
+      if (result.optBoolean("ok", false)) {
+        val createdName = result.optString("projectName", targetName)
+        initGitRepo(createdName, cleanUri, requestedBranch)
+      }
+      return result
+    } catch (e: Exception) {
+      return JSONObject().put("ok", false).put("error", e.message ?: "Clone failed.")
+    } finally {
+      runCatching { if (tempZip.exists()) tempZip.delete() }
+    }
+  }
+
+  fun initGitRepo(projectName: String, remoteUrl: String = "", branch: String = "main"): JSONObject {
+    if (!StorageManager.isValidEntryName(projectName)) {
+      return JSONObject().put("ok", false).put("error", "Invalid project name.")
+    }
+    val treeUri = storage.getTreeUri() ?: return JSONObject().put("ok", false).put("error", "Storage not configured.")
+    val rootDocId = storage.resolveRootDocId(treeUri) ?: return JSONObject().put("ok", false).put("error", "Storage unavailable.")
+    val projectDir = storage.findChild(treeUri, rootDocId, projectName)
+      ?: return JSONObject().put("ok", false).put("error", "Project not found.")
+
+    val gitDocId = storage.ensureDirectory(treeUri, projectDir.docId, ".git")
+      ?: return JSONObject().put("ok", false).put("error", "Could not create .git directory.")
+
+    val safeBranch = branch.trim().ifBlank { "main" }
+    val headOk = storage.writeTextFile(treeUri, gitDocId, "HEAD", "ref: refs/heads/$safeBranch\n", "text/plain") != null
+    val configBuilder = StringBuilder().apply {
+      append("[core]\n\trepositoryformatversion = 0\n\tfilemode = false\n\tbare = false\n")
+      if (remoteUrl.isNotBlank()) {
+        append("[remote \"origin\"]\n\turl = $remoteUrl.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n")
+      }
+    }
+    val configOk = storage.writeTextFile(treeUri, gitDocId, "config", configBuilder.toString(), "text/plain") != null
+    return if (headOk && configOk) {
+      JSONObject().put("ok", true).put("initialized", true).put("branch", safeBranch)
+    } else {
+      JSONObject().put("ok", false).put("error", "Could not write Git repository metadata.")
+    }
+  }
+
   private fun ensureImportedMetadata(
     treeUri: Uri,
     projectDocId: String,
@@ -333,5 +457,6 @@ class ImportManager(
     private const val MAX_FILE_COUNT = 5000
     private const val MAX_SINGLE_FILE_BYTES = 50L * 1024L * 1024L
     private const val MAX_TOTAL_BYTES = 250L * 1024L * 1024L
+    private val GITHUB_URL_REGEX = Regex("^https://github\\.com/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)$")
   }
 }

@@ -2,6 +2,7 @@
   const modalRoot = () => document.getElementById('modalRoot');
   const toastRoot = () => document.getElementById('toastRoot');
   const modalStack = [];
+  let activePopup = null;
   const visibilityListeners = new Set();
 
   function onModalVisibilityChange(fn) {
@@ -10,7 +11,7 @@
   }
 
   function emitModalVisibility() {
-    const isOpen = modalStack.length > 0;
+    const isOpen = modalStack.length > 0 || !!activePopup;
     visibilityListeners.forEach((fn) => {
       try { fn(isOpen); } catch (_e) {}
     });
@@ -26,15 +27,11 @@
   }
 
   function formatDate(timestamp) {
-    if (!timestamp) return 'Just now';
+    if (!timestamp) return '';
     const d = new Date(timestamp);
-    if (Number.isNaN(d.getTime())) return 'Recent';
-    const diff = Date.now() - d.getTime();
-    if (diff < 60 * 1000) return 'Just now';
-    if (diff < 60 * 60 * 1000) return `${Math.floor(diff / 60000)}m ago`;
-    if (diff < 24 * 60 * 60 * 1000) return `${Math.floor(diff / 3600000)}h ago`;
-    const pad = (n) => String(n).padStart(2, '0');
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    if (Number.isNaN(d.getTime())) return '';
+    const p = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
   }
 
   function formatBytes(bytes) {
@@ -44,36 +41,33 @@
     return `${(n / (1024 * 1024)).toFixed(1)} MB`;
   }
 
-  function toast(message, type = 'info', duration = 2900) {
+  function toast(message, _type = 'info', duration = 2600) {
     const root = toastRoot();
     if (!root) return;
     const el = document.createElement('div');
-    el.className = `toast ${type}`;
-    const iconName = type === 'success' ? 'check' : type === 'error' ? 'warning' : 'info';
-    el.innerHTML = `<span class="toast-icon">${window.WAIcons.svg(iconName, 17, 2.2)}</span><span>${escapeHtml(message)}</span>`;
+    el.className = 'hw-toast';
+    el.textContent = String(message ?? '');
     root.appendChild(el);
-
     setTimeout(() => {
       el.classList.add('leaving');
-      setTimeout(() => el.remove(), 240);
+      setTimeout(() => el.remove(), 220);
     }, duration);
   }
 
-  function openModal({ title, bodyHtml, footerHtml = '', variant = 'sheet', closable = true, onMount, onClose }) {
+  function openModal({ title, bodyHtml, footerHtml = '', variant = 'center', closable = true, onMount, onClose }) {
     const root = modalRoot();
     if (!root) return null;
 
     const backdrop = document.createElement('div');
-    backdrop.className = `modal-backdrop ${variant === 'center' ? 'center' : ''}`;
+    backdrop.className = `hw-modal-backdrop ${variant === 'sheet' ? 'sheet' : ''}`;
     backdrop.innerHTML = `
-      <div class="modal-panel" role="dialog" aria-modal="true" aria-label="${escapeHtml(title)}">
-        ${variant === 'sheet' ? '<div class="modal-handle" aria-hidden="true"></div>' : ''}
-        <div class="modal-header">
-          <h2 class="modal-title">${escapeHtml(title)}</h2>
-          ${closable ? `<button class="icon-btn ghost modal-close-btn" type="button" aria-label="Close">${window.WAIcons.svg('x', 20)}</button>` : ''}
+      <div class="hw-modal-panel" role="dialog" aria-modal="true" aria-label="${escapeHtml(title)}">
+        <div class="hw-modal-header">
+          <h2 class="hw-modal-title">${escapeHtml(title)}</h2>
+          ${closable && variant === 'sheet' ? `<button class="hw-icon-btn modal-close-btn" type="button" aria-label="Close">${window.WAIcons.svg('x', 20)}</button>` : ''}
         </div>
-        <div class="modal-body">${bodyHtml}</div>
-        ${footerHtml ? `<div class="modal-footer">${footerHtml}</div>` : ''}
+        <div class="hw-modal-body">${bodyHtml}</div>
+        ${footerHtml ? `<div class="hw-modal-footer">${footerHtml}</div>` : ''}
       </div>
     `;
 
@@ -88,12 +82,12 @@
         if (modalStack.length === 0) {
           root.classList.remove('open');
           root.setAttribute('aria-hidden', 'true');
-          emitModalVisibility();
         }
+        emitModalVisibility();
         if (typeof onClose === 'function') onClose();
       },
       setBody(html) {
-        const body = backdrop.querySelector('.modal-body');
+        const body = backdrop.querySelector('.hw-modal-body');
         if (body) body.innerHTML = html;
       }
     };
@@ -102,10 +96,7 @@
       backdrop.addEventListener('click', (e) => {
         if (e.target === backdrop) handle.close();
       });
-      backdrop.querySelector('.modal-close-btn')?.addEventListener('click', () => {
-        window.WAStorage.haptic('light');
-        handle.close();
-      });
+      backdrop.querySelector('.modal-close-btn')?.addEventListener('click', () => handle.close());
     }
 
     root.appendChild(backdrop);
@@ -121,64 +112,105 @@
   function closeTopModal() {
     if (modalStack.length === 0) return false;
     const top = modalStack[modalStack.length - 1];
-    if (top.closable) {
-      top.close();
-      return true;
-    }
-    return true; // swallow back press while non-closable progress runs
+    if (top.closable) top.close();
+    return true;
   }
 
   function hasOpenModal() {
-    return modalStack.length > 0;
+    return modalStack.length > 0 || !!activePopup;
   }
 
-  function confirmDialog({ title, message, confirmText = 'Confirm', cancelText = 'Cancel', danger = false, onConfirm }) {
-    const modal = openModal({
+  function closeTopPopup() {
+    if (!activePopup) return false;
+    activePopup.close();
+    return true;
+  }
+
+  function showPopupMenu(anchorEl, items) {
+    closeTopPopup();
+    const backdrop = document.createElement('div');
+    backdrop.className = 'hw-popup-backdrop';
+
+    const menu = document.createElement('div');
+    menu.className = 'hw-popup-menu';
+    menu.innerHTML = items.map((item, idx) => `
+      <button type="button" class="hw-popup-item ${item.danger ? 'danger' : ''}" data-idx="${idx}">${escapeHtml(item.label)}</button>
+    `).join('');
+
+    document.body.appendChild(backdrop);
+    document.body.appendChild(menu);
+
+    const rect = anchorEl ? anchorEl.getBoundingClientRect() : { right: window.innerWidth - 12, bottom: 64, top: 64 };
+    const menuW = Math.max(185, menu.offsetWidth || 185);
+    const menuH = menu.offsetHeight || (items.length * 44 + 12);
+    let left = Math.min(window.innerWidth - menuW - 8, Math.max(8, rect.right - menuW));
+    let top = rect.bottom + 4;
+    if (top + menuH > window.innerHeight - 16) {
+      top = Math.max(12, rect.top - menuH - 4);
+    }
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+
+    const close = () => {
+      backdrop.remove();
+      menu.remove();
+      if (activePopup && activePopup.close === close) {
+        activePopup = null;
+        emitModalVisibility();
+      }
+    };
+    activePopup = { close };
+    emitModalVisibility();
+
+    backdrop.addEventListener('click', close);
+    menu.querySelectorAll('.hw-popup-item').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.getAttribute('data-idx'));
+        close();
+        if (items[idx] && typeof items[idx].onClick === 'function') items[idx].onClick();
+      });
+    });
+  }
+
+  function confirmDialog({ title, message, confirmText = 'OK', cancelText = 'CANCEL', danger = false, onConfirm }) {
+    return openModal({
       title,
       variant: 'center',
-      bodyHtml: `<p style="color:var(--text-secondary);font-size:14px;line-height:1.55;">${escapeHtml(message)}</p>`,
+      bodyHtml: `<p style="color:var(--text-sub);font-size:14.5px;line-height:1.5;">${escapeHtml(message)}</p>`,
       footerHtml: `
-        <button type="button" class="btn btn-secondary" data-action="cancel">${escapeHtml(cancelText)}</button>
-        <button type="button" class="btn ${danger ? 'btn-danger' : 'btn-primary'}" data-action="confirm">${escapeHtml(confirmText)}</button>
+        <button type="button" class="hw-dlg-btn" data-action="cancel">${escapeHtml(cancelText)}</button>
+        <button type="button" class="hw-dlg-btn ${danger ? 'danger' : ''}" data-action="confirm">${escapeHtml(confirmText)}</button>
       `,
       onMount(el, h) {
         el.querySelector('[data-action="cancel"]')?.addEventListener('click', () => h.close());
         el.querySelector('[data-action="confirm"]')?.addEventListener('click', () => {
-          window.WAStorage.haptic(danger ? 'heavy' : 'medium');
+          window.WAStorage.haptic(danger ? 'heavy' : 'light');
           h.close();
           if (typeof onConfirm === 'function') onConfirm();
         });
       }
     });
-    return modal;
   }
 
   function actionSheet({ title, items }) {
     return openModal({
       title,
-      variant: 'sheet',
+      variant: 'center',
       bodyHtml: `
-        <div class="action-list">
-          ${items
-            .map(
-              (item, idx) => `
-              <button type="button" class="action-item ${item.danger ? 'danger' : ''}" data-idx="${idx}">
-                ${window.WAIcons.svg(item.icon || 'file', 19)}
-                <span>${escapeHtml(item.label)}</span>
-              </button>`
-            )
-            .join('')}
+        <div class="hw-menu-list">
+          ${items.map((item, idx) => `
+            <button type="button" class="hw-menu-item ${item.danger ? 'danger' : ''}" data-idx="${idx}">
+              ${item.icon ? window.WAIcons.svg(item.icon, 20) : ''}
+              <span>${escapeHtml(item.label)}</span>
+            </button>`).join('')}
         </div>
       `,
       onMount(el, h) {
-        el.querySelectorAll('.action-item').forEach((btn) => {
+        el.querySelectorAll('.hw-menu-item').forEach((btn) => {
           btn.addEventListener('click', () => {
-            window.WAStorage.haptic('light');
             const idx = Number(btn.getAttribute('data-idx'));
             h.close();
-            if (items[idx] && typeof items[idx].onClick === 'function') {
-              items[idx].onClick();
-            }
+            if (items[idx] && typeof items[idx].onClick === 'function') items[idx].onClick();
           });
         });
       }
@@ -192,20 +224,18 @@
       closable: false,
       bodyHtml: `
         <div style="display:flex;align-items:center;gap:12px;">
-          <div class="spinner"></div>
-          <div data-role="progress-msg" style="font-size:14px;color:var(--text-secondary);">${escapeHtml(initialMessage)}</div>
+          <div class="hw-spinner"></div>
+          <div data-role="progress-msg" style="font-size:14px;color:var(--text-sub);">${escapeHtml(initialMessage)}</div>
         </div>
-        <div class="progress-track"><div class="progress-fill" data-role="progress-bar" style="width:4%"></div></div>
-        <div data-role="progress-pct" style="font-size:12px;color:var(--text-muted);text-align:right;">4%</div>
+        <div class="hw-progress-track"><div class="hw-progress-fill" data-role="progress-bar" style="width:6%"></div></div>
+        <div data-role="progress-pct" style="font-size:12px;color:var(--text-sub);text-align:right;">6%</div>
       `,
       footerHtml: typeof onCancel === 'function'
-        ? `<button type="button" class="btn btn-secondary" data-action="cancel-progress">Cancel</button>`
+        ? `<button type="button" class="hw-dlg-btn" data-action="cancel-progress">CANCEL</button>`
         : '',
       onMount(el) {
         if (typeof onCancel === 'function') {
-          el.querySelector('[data-action="cancel-progress"]')?.addEventListener('click', () => {
-            onCancel();
-          });
+          el.querySelector('[data-action="cancel-progress"]')?.addEventListener('click', onCancel);
         }
       }
     });
@@ -219,36 +249,26 @@
         if (msg && message) msg.textContent = message;
         if (pct) pct.textContent = `${clamped}%`;
       },
-      close() {
-        modal?.close();
-      }
+      close() { modal?.close(); }
     };
   }
 
   function radioDialog({ title, options, selectedValue, onSelect }) {
     return openModal({
       title,
-      variant: 'sheet',
+      variant: 'center',
       bodyHtml: `
-        <div class="radio-list">
-          ${options
-            .map(
-              (opt) => `
-              <button type="button" class="radio-item ${opt.value === selectedValue ? 'active' : ''}" data-value="${escapeHtml(opt.value)}">
-                <div>
-                  <div style="font-size:14.5px;font-weight:700;">${escapeHtml(opt.label)}</div>
-                  ${opt.desc ? `<div style="font-size:12px;color:var(--text-muted);margin-top:2px;">${escapeHtml(opt.desc)}</div>` : ''}
-                </div>
-                <span class="radio-dot" aria-hidden="true"></span>
-              </button>`
-            )
-            .join('')}
+        <div class="hw-menu-list">
+          ${options.map((opt) => `
+            <button type="button" class="hw-menu-item ${opt.value === selectedValue ? 'active' : ''}" data-value="${escapeHtml(opt.value)}">
+              <span>${escapeHtml(opt.label)}</span>
+              <span class="hw-radio-dot" aria-hidden="true"></span>
+            </button>`).join('')}
         </div>
       `,
       onMount(el, h) {
-        el.querySelectorAll('.radio-item').forEach((btn) => {
+        el.querySelectorAll('.hw-menu-item').forEach((btn) => {
           btn.addEventListener('click', () => {
-            window.WAStorage.haptic('light');
             const val = btn.getAttribute('data-value');
             h.close();
             if (typeof onSelect === 'function') onSelect(val);
@@ -266,6 +286,8 @@
     openModal,
     closeTopModal,
     hasOpenModal,
+    showPopupMenu,
+    closeTopPopup,
     onModalVisibilityChange,
     confirmDialog,
     actionSheet,

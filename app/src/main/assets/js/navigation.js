@@ -1,5 +1,5 @@
 (function () {
-  const PRIMARY_TABS = ['home', 'projects', 'tools', 'settings'];
+  const PRIMARY_TABS = ['home', 'ideasky'];
   const historyStack = [];
   const routes = new Map();
   let currentRoute = 'home';
@@ -12,11 +12,7 @@
 
   function runCleanup() {
     if (typeof currentCleanup === 'function') {
-      try {
-        currentCleanup();
-      } catch (_err) {
-        // ignore cleanup error during transition
-      }
+      try { currentCleanup(); } catch (_err) {}
       currentCleanup = null;
     }
   }
@@ -37,7 +33,6 @@
 
   function updateNavVisuals(routeName) {
     const bottomNav = document.getElementById('bottomNav');
-    const indicator = document.getElementById('navIndicator');
     const viewContainer = document.getElementById('viewContainer');
     const toastRoot = document.getElementById('toastRoot');
 
@@ -46,18 +41,21 @@
     viewContainer?.classList.toggle('no-nav', !isPrimary);
     viewContainer?.classList.toggle('editor-mode', routeName === 'editor');
     viewContainer?.classList.toggle('preview-mode', routeName === 'preview');
-    viewContainer?.classList.toggle('dev-mode', routeName === 'developer');
     toastRoot?.classList.toggle('no-nav', !isPrimary);
 
-    if (isPrimary) {
-      const idx = PRIMARY_TABS.indexOf(routeName);
-      if (indicator) {
-        indicator.style.transform = `translateX(${idx * 100}%)`;
+    document.querySelectorAll('.hw-nav-item').forEach((btn) => {
+      const r = btn.getAttribute('data-route');
+      const active = r === routeName;
+      btn.classList.toggle('active', active);
+      const iconEl = btn.querySelector('.hw-nav-icon');
+      if (iconEl) {
+        if (r === 'home') {
+          iconEl.innerHTML = window.WAIcons.svg(active ? 'homeFilled' : 'home', 24, 1.9);
+        } else if (r === 'ideasky') {
+          iconEl.innerHTML = window.WAIcons.ideaSkyLogo(23);
+        }
       }
-      document.querySelectorAll('.nav-item').forEach((btn) => {
-        btn.classList.toggle('active', btn.getAttribute('data-route') === routeName);
-      });
-    }
+    });
   }
 
   function navigate(routeName, params = {}, options = {}) {
@@ -65,15 +63,11 @@
     if (!renderer) return;
 
     runCleanup();
-
     const { replace = false, fromBack = false } = options;
     if (!fromBack && !replace && currentRoute && (currentRoute !== routeName || JSON.stringify(currentParams) !== JSON.stringify(params))) {
-      // Keep stack clean when jumping between primary tabs
       if (PRIMARY_TABS.includes(routeName)) {
         historyStack.length = 0;
-        if (routeName !== 'home') {
-          historyStack.push({ route: 'home', params: {} });
-        }
+        if (routeName !== 'home') historyStack.push({ route: 'home', params: {} });
       } else {
         historyStack.push({ route: currentRoute, params: currentParams });
       }
@@ -88,7 +82,7 @@
     container.scrollTop = 0;
 
     const wrapper = document.createElement('div');
-    wrapper.className = routeName === 'editor' ? 'screen' : 'screen anim-page';
+    wrapper.className = 'screen';
     container.innerHTML = '';
     container.appendChild(wrapper);
 
@@ -96,9 +90,8 @@
   }
 
   function back() {
-    if (window.WAUI.closeTopModal()) {
-      return true;
-    }
+    if (window.WAUI.closeTopPopup && window.WAUI.closeTopPopup()) return true;
+    if (window.WAUI.closeTopModal()) return true;
     if (historyStack.length > 0) {
       const prev = historyStack.pop();
       navigate(prev.route, prev.params, { fromBack: true });
@@ -126,9 +119,7 @@
     container.scrollTop = scrollPos;
   }
 
-  window.__handleBackPress = function () {
-    return back();
-  };
+  window.__handleBackPress = () => back();
 
   window.WANav = {
     register,

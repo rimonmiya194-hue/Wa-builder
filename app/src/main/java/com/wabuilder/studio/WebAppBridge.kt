@@ -32,6 +32,9 @@ class WebAppBridge(
     fun requestZipImport()
     fun requestDirectoryImport()
     fun requestZipExport(projectName: String, includeMetadata: Boolean)
+    fun requestMediaImport(projectName: String, parentRelPath: String)
+    fun requestSingleFileImport(projectName: String, parentRelPath: String)
+    fun openFileExternal(projectName: String, relativePath: String): Boolean
     fun openExternalUrl(url: String): Boolean
     fun openLocalUrl(url: String): Boolean
     fun clearWebViewCache(onComplete: () -> Unit)
@@ -44,6 +47,7 @@ class WebAppBridge(
     fun previewBack()
     fun previewForward()
     fun previewHide()
+    fun previewSetDesktopMode(enabled: Boolean)
   }
 
   @JavascriptInterface
@@ -63,9 +67,9 @@ class WebAppBridge(
           requestId,
           JSONObject().apply {
             put("ok", true)
-            put("appName", "WA Builder Studio")
-            put("version", versionName)
-            put("developer", "NIHAD AHMED")
+            put("appName", "HopWeb")
+            put("version", "2.7.6")
+            put("developer", "Venter")
             put("androidSdk", Build.VERSION.SDK_INT)
             put("systemReducedMotion", reducedMotion)
           }
@@ -106,6 +110,81 @@ class WebAppBridge(
       "pickDirectoryImport" -> {
         callbacks.requestDirectoryImport()
         callbacks.emitCallback(requestId, JSONObject().put("ok", true).put("launched", true))
+      }
+
+      "cloneGitRepo" -> {
+        scope.launch(Dispatchers.IO) {
+          val res = importer.cloneFromGitHub(
+            remoteUri = payload.optString("remoteUri", ""),
+            branch = payload.optString("branch", ""),
+            localDirName = payload.optString("localDirName", ""),
+            username = payload.optString("username", ""),
+            token = payload.optString("password", "")
+          ) { pct, msg ->
+            callbacks.emitEvent(
+              "cloneProgress",
+              JSONObject().put("percent", pct).put("message", msg)
+            )
+          }
+          callbacks.emitCallback(requestId, res)
+        }
+      }
+
+      "initGitRepo" -> {
+        scope.launch(Dispatchers.IO) {
+          val res = importer.initGitRepo(
+            projectName = payload.optString("projectName", ""),
+            remoteUrl = payload.optString("remoteUrl", ""),
+            branch = payload.optString("branch", "main")
+          )
+          callbacks.emitCallback(requestId, res)
+        }
+      }
+
+      "pickMediaFile" -> {
+        callbacks.requestMediaImport(
+          projectName = payload.optString("projectName", ""),
+          parentRelPath = payload.optString("parentPath", "")
+        )
+        callbacks.emitCallback(requestId, JSONObject().put("ok", true).put("launched", true))
+      }
+
+      "importSingleFile" -> {
+        callbacks.requestSingleFileImport(
+          projectName = payload.optString("projectName", ""),
+          parentRelPath = payload.optString("parentPath", "")
+        )
+        callbacks.emitCallback(requestId, JSONObject().put("ok", true).put("launched", true))
+      }
+
+      "openFileExternal" -> {
+        scope.launch(Dispatchers.IO) {
+          val opened = callbacks.openFileExternal(
+            projectName = payload.optString("projectName", ""),
+            relativePath = payload.optString("path", "")
+          )
+          callbacks.emitCallback(
+            requestId,
+            if (opened) JSONObject().put("ok", true)
+            else JSONObject().put("ok", false).put("error", "No compatible app found to open this file.")
+          )
+        }
+      }
+
+      "readAppConfig" -> {
+        scope.launch(Dispatchers.IO) {
+          callbacks.emitCallback(requestId, fileOps.readAppConfig(payload.optString("projectName", "")))
+        }
+      }
+
+      "saveAppConfig" -> {
+        scope.launch(Dispatchers.IO) {
+          val cfg = payload.optJSONObject("config") ?: JSONObject()
+          callbacks.emitCallback(
+            requestId,
+            fileOps.saveAppConfig(payload.optString("projectName", ""), cfg)
+          )
+        }
       }
 
       "getTemplates" -> {
@@ -352,6 +431,11 @@ class WebAppBridge(
 
       "previewHide" -> {
         callbacks.previewHide()
+        callbacks.emitCallback(requestId, JSONObject().put("ok", true))
+      }
+
+      "previewSetDesktopMode" -> {
+        callbacks.previewSetDesktopMode(payload.optBoolean("enabled", false))
         callbacks.emitCallback(requestId, JSONObject().put("ok", true))
       }
 

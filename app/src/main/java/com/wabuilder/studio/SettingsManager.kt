@@ -37,7 +37,7 @@ class SettingsManager(private val context: Context) {
     set(value) = prefs.edit().putBoolean(KEY_ANIMATIONS, value).apply()
 
   var defaultTemplate: String
-    get() = prefs.getString(KEY_DEFAULT_TEMPLATE, "html_starter") ?: "html_starter"
+    get() = prefs.getString(KEY_DEFAULT_TEMPLATE, "base") ?: "base"
     set(value) = prefs.edit().putString(KEY_DEFAULT_TEMPLATE, value).apply()
 
   var listLayout: String
@@ -147,8 +147,20 @@ class SettingsManager(private val context: Context) {
     set(value) = prefs.edit().putBoolean(KEY_PREVIEW_AUTO_REFRESH, value).apply()
 
   var previewPreferredPort: Int
-    get() = prefs.getInt(KEY_PREVIEW_PORT, 0)
-    set(value) = prefs.edit().putInt(KEY_PREVIEW_PORT, if (value == 0 || value in 1024..65535) value else 0).apply()
+    get() = prefs.getInt(KEY_PREVIEW_PORT, 45267)
+    set(value) = prefs.edit().putInt(KEY_PREVIEW_PORT, if (value == 0 || value in 1024..65535) value else 45267).apply()
+
+  var phpServerEnabled: Boolean
+    get() = prefs.getBoolean(KEY_PHP_SERVER_ENABLED, true)
+    set(value) = prefs.edit().putBoolean(KEY_PHP_SERVER_ENABLED, value).apply()
+
+  var phpServerAutoRestart: Boolean
+    get() = prefs.getBoolean(KEY_PHP_SERVER_AUTO_RESTART, true)
+    set(value) = prefs.edit().putBoolean(KEY_PHP_SERVER_AUTO_RESTART, value).apply()
+
+  var phpServerMaxMemory: Int
+    get() = prefs.getInt(KEY_PHP_SERVER_MAX_MEMORY, 256)
+    set(value) = prefs.edit().putInt(KEY_PHP_SERVER_MAX_MEMORY, value.coerceIn(64, 1024)).apply()
 
   var onboardingCompleted: Boolean
     get() = prefs.getBoolean(KEY_ONBOARDING_DONE, false)
@@ -192,6 +204,9 @@ class SettingsManager(private val context: Context) {
       put("storagePromptDismissed", storagePromptDismissed)
       put("previewAutoRefresh", previewAutoRefresh)
       put("previewPreferredPort", previewPreferredPort)
+      put("phpServerEnabled", phpServerEnabled)
+      put("phpServerAutoRestart", phpServerAutoRestart)
+      put("phpServerMaxMemory", phpServerMaxMemory)
       put("onboardingCompleted", onboardingCompleted)
     }
   }
@@ -223,6 +238,9 @@ class SettingsManager(private val context: Context) {
     }
     if (json.has("previewAutoRefresh")) previewAutoRefresh = json.optBoolean("previewAutoRefresh", previewAutoRefresh)
     if (json.has("previewPreferredPort")) previewPreferredPort = json.optInt("previewPreferredPort", previewPreferredPort)
+    if (json.has("phpServerEnabled")) phpServerEnabled = json.optBoolean("phpServerEnabled", phpServerEnabled)
+    if (json.has("phpServerAutoRestart")) phpServerAutoRestart = json.optBoolean("phpServerAutoRestart", phpServerAutoRestart)
+    if (json.has("phpServerMaxMemory")) phpServerMaxMemory = json.optInt("phpServerMaxMemory", phpServerMaxMemory)
     if (json.has("onboardingCompleted")) onboardingCompleted = json.optBoolean("onboardingCompleted", onboardingCompleted)
     return toJson()
   }
@@ -257,7 +275,10 @@ class SettingsManager(private val context: Context) {
     private const val KEY_STORAGE_PROMPT_DISMISSED = "storage_prompt_dismissed"
     private const val KEY_PREVIEW_AUTO_REFRESH = "preview_auto_refresh"
     private const val KEY_PREVIEW_PORT = "preview_preferred_port"
+    private const val KEY_PHP_SERVER_ENABLED = "php_server_enabled"
+    private const val KEY_PHP_SERVER_AUTO_RESTART = "php_server_auto_restart"
+    private const val KEY_PHP_SERVER_MAX_MEMORY = "php_server_max_memory"
     private const val KEY_ONBOARDING_DONE = "onboarding_completed"
-    const val DEFAULT_SYMBOLS_BAR = "< > / = \" ' ( ) { } [ ] ; : . , ! & # $ _"
+    const val DEFAULT_SYMBOLS_BAR = "< > { } [ ] ( ) ; , . : ' & = + # \" ! ? % * - _ / | \$ @ ~ \\"
   }
 }

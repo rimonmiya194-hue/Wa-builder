@@ -9,6 +9,71 @@ import java.nio.charset.StandardCharsets
 
 class FileOpsManager(private val storage: StorageManager) {
 
+  fun readAppConfig(projectName: String): JSONObject {
+    val (treeUri, projectDir) = resolveProject(projectName)
+      ?: return JSONObject().put("ok", false).put("error", "Project storage is unavailable.")
+    val entry = storage.findChild(treeUri, projectDir.docId, "app-config.json")
+    val config = entry?.let {
+      runCatching { storage.readTextFile(treeUri, it.docId, 64 * 1024)?.let(::JSONObject) }.getOrNull()
+    } ?: JSONObject()
+    return JSONObject().put("ok", true).put("config", config)
+  }
+
+  fun saveAppConfig(projectName: String, config: JSONObject): JSONObject {
+    val (treeUri, projectDir) = resolveProject(projectName)
+      ?: return JSONObject().put("ok", false).put("error", "Project storage is unavailable.")
+    val docId = storage.writeTextFile(
+      treeUri = treeUri,
+      parentDocId = projectDir.docId,
+      fileName = "app-config.json",
+      content = config.toString(2),
+      mimeType = "application/json"
+    ) ?: return JSONObject().put("ok", false).put("error", "Could not save app-config.json.")
+    touchProjectMetadata(treeUri, projectDir.docId)
+    return JSONObject().put("ok", true).put("docId", docId).put("path", "app-config.json")
+  }
+
+  fun importStreamIntoProject(
+    projectName: String,
+    parentRelPath: String,
+    fileName: String,
+    mimeType: String,
+    input: java.io.InputStream
+  ): JSONObject {
+    val (treeUri, projectDir) = resolveProject(projectName)
+      ?: return JSONObject().put("ok", false).put("error", "Project storage is unavailable.")
+    val safeName = StorageManager.sanitizeFolderName(fileName.trim(), "imported_file")
+    val parentSegments = parseSafeSegments(parentRelPath)
+      ?: return JSONObject().put("ok", false).put("error", "Invalid target folder.")
+    val parentDocId = resolveParentId(treeUri, projectDir.docId, parentSegments)
+      ?: return JSONObject().put("ok", false).put("error", "Target folder not found.")
+    val written = storage.copyStreamToFile(
+      treeUri = treeUri,
+      parentDocId = parentDocId,
+      fileName = safeName,
+      input = input,
+      mimeType = mimeType.ifBlank { StorageManager.guessMimeType(safeName) },
+      maxBytes = 50L * 1024L * 1024L
+    )
+    if (written < 0L) {
+      return JSONObject().put("ok", false).put("error", "Failed to import '$safeName'.")
+    }
+    touchProjectMetadata(treeUri, projectDir.docId)
+    val relPath = if (parentSegments.isEmpty()) safeName else "${parentSegments.joinToString("/")}/$safeName"
+    return JSONObject().put("ok", true).put("name", safeName).put("path", relPath).put("bytes", written)
+  }
+
+  fun readProjectFileBytes(projectName: String, relativePath: String): Pair<String, ByteArray>? {
+    val (treeUri, projectDir) = resolveProject(projectName) ?: return null
+    val segments = parseSafeSegments(relativePath) ?: return null
+    if (segments.isEmpty()) return null
+    val entry = resolveDoc(treeUri, projectDir.docId, segments) ?: return null
+    if (entry.isDirectory) return null
+    val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, entry.docId)
+    val bytes = storage.readTextFileBytesSafe(docUri, 25 * 1024 * 1024) ?: return null
+    return entry.name to bytes
+  }
+
   private fun resolveProject(projectName: String): Pair<Uri, DocEntry>? {
     if (!StorageManager.isValidEntryName(projectName)) return null
     val treeUri = storage.getTreeUri() ?: return null

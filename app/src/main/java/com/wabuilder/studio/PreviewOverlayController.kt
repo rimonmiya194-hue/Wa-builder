@@ -224,6 +224,24 @@ class PreviewOverlayController(
     }
   }
 
+  fun setDesktopMode(enabled: Boolean) {
+    rootContainer.post {
+      val wv = previewView ?: return@post
+      val s = wv.settings
+      if (enabled) {
+        s.userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+        s.useWideViewPort = true
+        s.loadWithOverviewMode = true
+      } else {
+        s.userAgentString = null
+        s.useWideViewPort = true
+        s.loadWithOverviewMode = true
+      }
+      if (wv.url.isNullOrBlank() && lastLoadedUrl.isNotBlank()) wv.loadUrl(lastLoadedUrl)
+      else wv.reload()
+    }
+  }
+
   fun destroy() {
     previewView?.let { wv ->
       rootContainer.removeView(wv)

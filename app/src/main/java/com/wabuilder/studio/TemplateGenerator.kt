@@ -15,41 +15,41 @@ object TemplateGenerator {
 
   val templates = listOf(
     TemplateSpec(
-      id = "blank",
-      label = "Blank Website",
-      shortDescription = "Clean HTML5, CSS, and JavaScript skeleton ready to build from scratch.",
+      id = "base",
+      label = "Base Template",
+      shortDescription = "Clean HTML5 website template with index.html and style/script placeholders.",
       offlineReady = true
     ),
     TemplateSpec(
-      id = "html_starter",
-      label = "HTML Starter",
-      shortDescription = "Modern responsive landing page with theme switch and interactive script.",
+      id = "php",
+      label = "PHP Template",
+      shortDescription = "PHP website starter with index.php, CSS, and JS files (static preview only without native PHP binary).",
       offlineReady = true
     ),
     TemplateSpec(
       id = "bootstrap",
-      label = "Bootstrap Starter",
+      label = "Bootstrap",
       shortDescription = "Structured layout prepared for Bootstrap 5 styling and components.",
       offlineReady = false,
       requiresDepsNote = "Framework bundle (Bootstrap CSS/JS) is not bundled offline. Add local files to assets/ or connect a CDN later."
     ),
     TemplateSpec(
       id = "material",
-      label = "Material Design Starter",
-      shortDescription = "Material-inspired token architecture and card layout structure.",
+      label = "MDUI",
+      shortDescription = "Material Design UI token architecture and card layout structure.",
       offlineReady = false,
-      requiresDepsNote = "Full Material web library/MDUI package must be added locally or via CDN later. Base CSS tokens are included offline."
+      requiresDepsNote = "Full MDUI library package must be added locally or via CDN later. Base CSS tokens are included offline."
     ),
     TemplateSpec(
       id = "vue",
-      label = "Vue Starter",
+      label = "Vue3",
       shortDescription = "Organized Vue 3 application structure with component entry files.",
       offlineReady = false,
       requiresDepsNote = "Vue 3 runtime/tooling dependencies are not pre-installed offline. Install via npm/CDN before running Vue syntax."
     ),
     TemplateSpec(
       id = "threejs",
-      label = "Three.js Starter",
+      label = "Three.js",
       shortDescription = "3D canvas starter structure prepared for Three.js scenes.",
       offlineReady = false,
       requiresDepsNote = "Three.js module package is not bundled offline. Install Three.js locally or reference a CDN when online."
@@ -84,17 +84,20 @@ object TemplateGenerator {
     )
 
     val ok = when (spec.id) {
+      "base" -> writeBaseTemplate(storage, treeUri, projectDocId, safeTitle)
+      "php" -> writePhpTemplate(storage, treeUri, projectDocId, safeTitle)
       "blank" -> writeBlankTemplate(storage, treeUri, projectDocId, safeTitle)
       "html_starter" -> writeHtmlStarterTemplate(storage, treeUri, projectDocId, safeTitle, description)
       "bootstrap" -> writeBootstrapStructure(storage, treeUri, projectDocId, safeTitle)
       "material" -> writeMaterialStructure(storage, treeUri, projectDocId, safeTitle)
       "vue" -> writeVueStructure(storage, treeUri, projectDocId, safeTitle)
       "threejs" -> writeThreeJsStructure(storage, treeUri, projectDocId, safeTitle)
-      else -> writeBlankTemplate(storage, treeUri, projectDocId, safeTitle)
+      else -> writeBaseTemplate(storage, treeUri, projectDocId, safeTitle)
     }
 
     if (!ok) return false
 
+    val entryFile = if (spec.id == "php") "index.php" else "index.html"
     val metadata = JSONObject().apply {
       put("schemaVersion", 1)
       put("name", projectName)
@@ -103,10 +106,10 @@ object TemplateGenerator {
       put("template", spec.id)
       put("templateLabel", spec.label)
       put("offlineReady", spec.offlineReady)
-      put("entryFile", "index.html")
+      put("entryFile", entryFile)
       put("createdAt", createdAt)
       put("updatedAt", createdAt)
-      put("createdWith", "WA Builder Studio 1.0.0")
+      put("createdWith", "HopWeb 2.7.6")
     }
     return storage.writeTextFile(
       treeUri,
@@ -115,6 +118,69 @@ object TemplateGenerator {
       metadata.toString(2),
       "application/json"
     ) != null
+  }
+
+  private fun writeBaseTemplate(
+    storage: StorageManager,
+    treeUri: Uri,
+    dirId: String,
+    safeTitle: String
+  ): Boolean {
+    val html = """
+<!doctype html>
+<html>
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" id="viewport" content="width=device-width, initial-scale=1">
+    <title>$safeTitle</title>
+  </head>
+  <body>
+    <div>
+      Hello World!
+    </div>
+  </body>
+</html>
+""".trimIndent() + "\n"
+    return storage.writeTextFile(treeUri, dirId, "index.html", html, "text/html") != null
+  }
+
+  private fun writePhpTemplate(
+    storage: StorageManager,
+    treeUri: Uri,
+    dirId: String,
+    safeTitle: String
+  ): Boolean {
+    val php = """
+<!doctype html>
+<html>
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" id="viewport" content="width=device-width, initial-scale=1">
+    <title>$safeTitle</title>
+  </head>
+  <body>
+    <?php
+      echo "<div>Hello World from PHP!</div>";
+    ?>
+  </body>
+</html>
+""".trimIndent() + "\n"
+    val indexHtml = """
+<!doctype html>
+<html>
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" id="viewport" content="width=device-width, initial-scale=1">
+    <title>$safeTitle</title>
+  </head>
+  <body>
+    <h3>$safeTitle</h3>
+    <p>Edit <code>index.php</code> directly in the editor. Note: server-side PHP execution requires an external PHP runtime (not bundled in this build).</p>
+  </body>
+</html>
+""".trimIndent() + "\n"
+    return storage.writeTextFile(treeUri, dirId, "index.php", php, "text/plain") != null &&
+      storage.writeTextFile(treeUri, dirId, "index.html", indexHtml, "text/html") != null
   }
 
   private fun writeBlankTemplate(
