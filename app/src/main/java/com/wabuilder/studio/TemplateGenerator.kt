@@ -109,7 +109,7 @@ object TemplateGenerator {
       put("entryFile", entryFile)
       put("createdAt", createdAt)
       put("updatedAt", createdAt)
-      put("createdWith", "HopWeb 2.7.6")
+      put("createdWith", "WA Builder Studio 1.0.0")
     }
     return storage.writeTextFile(
       treeUri,

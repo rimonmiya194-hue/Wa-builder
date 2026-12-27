@@ -24,6 +24,8 @@ class WebAppBridge(
   private val exporter: ExportBackupManager,
   private val searcher: SearchManager,
   private val importer: ImportManager,
+  private val apkBuilder: ApkBuilder,
+  private val notifications: NotificationManagerHelper,
   private val callbacks: HostCallbacks
 ) {
 
@@ -34,6 +36,11 @@ class WebAppBridge(
     fun requestZipExport(projectName: String, includeMetadata: Boolean)
     fun requestMediaImport(projectName: String, parentRelPath: String)
     fun requestSingleFileImport(projectName: String, parentRelPath: String)
+    fun requestApkIconImport(projectName: String)
+    fun requestApkSave(apkFileName: String)
+    fun installBuiltApk(apkFileName: String): JSONObject
+    fun shareBuiltApk(apkFileName: String): JSONObject
+    fun requestNotificationPermission()
     fun openFileExternal(projectName: String, relativePath: String): Boolean
     fun openExternalUrl(url: String): Boolean
     fun openLocalUrl(url: String): Boolean
@@ -67,9 +74,11 @@ class WebAppBridge(
           requestId,
           JSONObject().apply {
             put("ok", true)
-            put("appName", "HopWeb")
-            put("version", "2.7.6")
-            put("developer", "Venter")
+            put("appName", "WA Builder Studio")
+            put("brandName", "WA Builder")
+            put("storageFolder", StorageManager.ROOT_FOLDER_NAME)
+            put("version", versionName)
+            put("developer", "NIHAD AHMED")
             put("androidSdk", Build.VERSION.SDK_INT)
             put("systemReducedMotion", reducedMotion)
           }
@@ -533,6 +542,84 @@ class WebAppBridge(
             )
           )
         }
+      }
+
+      // === Real On-Device Android APK Builder ===
+      "buildProjectApk" -> {
+        scope.launch(Dispatchers.IO) {
+          val opts = ApkBuilder.BuildOptions(
+            projectName = payload.optString("projectName", ""),
+            appName = payload.optString("appName", ""),
+            packageName = payload.optString("packageName", ""),
+            versionName = payload.optString("versionName", "1.0.0"),
+            versionCode = payload.optInt("versionCode", 1),
+            homepage = payload.optString("homepage", "index.html"),
+            titleBarColor = payload.optString("titleBarColor", "#0A162C"),
+            orientation = payload.optString("orientation", "auto"),
+            fullscreen = payload.optBoolean("fullscreen", false),
+            hideTitleBar = payload.optBoolean("hideTitleBar", false),
+            allowLongPress = payload.optBoolean("allowLongPress", true),
+            showLoading = payload.optBoolean("showLoading", true),
+            allowZoom = payload.optBoolean("allowZoom", false),
+            pcMode = payload.optBoolean("pcMode", false),
+            allowAutoplay = payload.optBoolean("allowAutoplay", false),
+            allowCamera = payload.optBoolean("allowCamera", false),
+            allowMicrophone = payload.optBoolean("allowMicrophone", false)
+          )
+          val result = apkBuilder.buildApk(opts) { pct, msg ->
+            callbacks.emitEvent(
+              "apkBuildProgress",
+              JSONObject().put("percent", pct).put("message", msg)
+            )
+          }
+          notifications.notifyApkBuildResult(
+            appName = opts.appName.ifBlank { opts.projectName },
+            success = result.optBoolean("ok", false),
+            apkFileName = result.optString("apkFileName", ""),
+            errorMessage = result.optString("error", "")
+          )
+          callbacks.emitCallback(requestId, result)
+        }
+      }
+
+      "saveBuiltApk" -> {
+        val fileName = payload.optString("apkFileName", "")
+        callbacks.requestApkSave(fileName)
+        callbacks.emitCallback(requestId, JSONObject().put("ok", true).put("launched", true))
+      }
+
+      "installBuiltApk" -> {
+        val fileName = payload.optString("apkFileName", "")
+        callbacks.emitCallback(requestId, callbacks.installBuiltApk(fileName))
+      }
+
+      "shareBuiltApk" -> {
+        val fileName = payload.optString("apkFileName", "")
+        callbacks.emitCallback(requestId, callbacks.shareBuiltApk(fileName))
+      }
+
+      "pickApkIcon" -> {
+        callbacks.requestApkIconImport(payload.optString("projectName", ""))
+        callbacks.emitCallback(requestId, JSONObject().put("ok", true).put("launched", true))
+      }
+
+      // === Real Android Notifications & FCM Config Check ===
+      "getNotificationStatus" -> {
+        callbacks.emitCallback(requestId, notifications.getStatusJson())
+      }
+
+      "requestNotificationPermission" -> {
+        callbacks.requestNotificationPermission()
+        callbacks.emitCallback(requestId, JSONObject().put("ok", true).put("launched", true))
+      }
+
+      "updateNotificationPrefs" -> {
+        if (payload.has("soundEnabled")) settings.notifSound = payload.optBoolean("soundEnabled", settings.notifSound)
+        if (payload.has("vibrateEnabled")) settings.notifVibrate = payload.optBoolean("vibrateEnabled", settings.notifVibrate)
+        if (payload.has("buildAlertsEnabled")) settings.notifBuildAlerts = payload.optBoolean("buildAlertsEnabled", settings.notifBuildAlerts)
+        if (payload.has("pushEnabled")) settings.notifPushEnabled = payload.optBoolean("pushEnabled", settings.notifPushEnabled)
+        notifications.ensureChannels()
+        callbacks.emitCallback(requestId, notifications.getStatusJson())
       }
 
       // === Allowlisted URL Openers ===

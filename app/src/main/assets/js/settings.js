@@ -1,32 +1,30 @@
 (function () {
-  const { svg } = window.WAIcons;
+  const { svg, studioLogo } = window.WAIcons;
   const { escapeHtml, toast, openModal, radioDialog } = window.WAUI;
-  const { call } = window.WAStorage;
+  const { call, on } = window.WAStorage;
 
   const DEFAULT_SYMBOLS = "< > { } [ ] ( ) ; , . : ' & = + # \" ! ? % * - _ / | $ @ ~ \\";
 
   function openSymbolsDialog(rerender) {
     const s = window.WAApp.getState().settings;
     openModal({
-      title: 'Configuration of Symbols Bar',
+      title: 'Symbols Bar',
       bodyHtml: `
-        <p style="font-size:12.5px;color:var(--text-sub);margin-bottom:10px;">Use whitespace to split characters.</p>
+        <p style="font-size:12.5px;color:var(--text-sub);margin-bottom:10px;">Separate symbols with spaces.</p>
         <textarea id="hwSymTextarea" class="hw-textarea">${escapeHtml(s.symbolsBarPreset || DEFAULT_SYMBOLS)}</textarea>
       `,
       footerHtml: `
-        <button type="button" class="hw-dlg-btn" data-action="default" style="margin-right:auto;">USE DEFAULT SETTINGS</button>
-        <button type="button" class="hw-dlg-btn" data-action="apply">APPLY</button>
+        <button type="button" class="hw-dlg-btn" data-action="default" style="margin-right:auto;">RESET</button>
+        <button type="button" class="hw-dlg-btn" data-action="apply">SAVE</button>
       `,
       onMount(el, h) {
         const ta = el.querySelector('#hwSymTextarea');
-        el.querySelector('[data-action="default"]')?.addEventListener('click', () => {
-          if (ta) ta.value = DEFAULT_SYMBOLS;
-        });
+        el.querySelector('[data-action="default"]')?.addEventListener('click', () => { if (ta) ta.value = DEFAULT_SYMBOLS; });
         el.querySelector('[data-action="apply"]')?.addEventListener('click', async () => {
           const val = (ta?.value || '').trim() || DEFAULT_SYMBOLS;
           const res = await call('updateSettings', { symbolsBarPreset: val });
           if (res.ok && res.settings) window.WAApp.getState().settings = res.settings;
-          toast('Done.');
+          toast('Symbols bar updated.');
           h.close();
           rerender();
         });
@@ -34,294 +32,341 @@
     });
   }
 
-  function openDebugConsoleDialog(rerender) {
-    const current = window.WAApp.getState().settings.debugConsoleMode || 'eruda';
-    radioDialog({
-      title: 'Switch Debug Console',
-      options: [
-        { value: 'eruda', label: 'Eruda' },
-        { value: 'vconsole', label: 'vConsole' },
-        { value: 'none', label: 'None' }
-      ],
-      selectedValue: current,
-      onSelect: async (val) => {
-        const res = await call('updateSettings', { debugConsoleMode: val });
-        if (res.ok && res.settings) window.WAApp.getState().settings = res.settings;
-        toast('Done.');
-        rerender();
-      }
-    });
-  }
-
-  function openPhpConfigDialog(rerender) {
+  function openServerConfigDialog(rerender) {
     const s = window.WAApp.getState().settings;
     openModal({
-      title: 'Configuration of PHP Server',
+      title: 'Local Preview Server',
       bodyHtml: `
-        <div class="hw-convert-row">
-          <span style="font-size:14px;">Enable PHP Web Server</span>
-          <label class="hw-switch">
-            <input id="hwPhpEn" type="checkbox" ${s.phpServerEnabled !== false ? 'checked' : ''}>
-            <span class="hw-switch-track"></span>
-          </label>
-        </div>
-        <div class="hw-convert-row" style="margin-bottom:10px;">
-          <span style="font-size:14px;">Restart PHP Server Automatically When No Response</span>
-          <label class="hw-switch">
-            <input id="hwPhpAuto" type="checkbox" ${s.phpServerAutoRestart !== false ? 'checked' : ''}>
-            <span class="hw-switch-track"></span>
-          </label>
-        </div>
         <div class="hw-field">
-          <label for="hwPhpPort">Port of PHP Server</label>
+          <label for="hwPhpPort">Preferred Localhost Port (1024–65535)</label>
           <input id="hwPhpPort" class="hw-input" type="number" min="1024" max="65535" value="${Number(s.previewPreferredPort) || 45267}">
         </div>
-        <div class="hw-field" style="margin-bottom:4px;">
-          <label for="hwPhpMem">Max Memory of PHP Server (MB)</label>
-          <input id="hwPhpMem" class="hw-input" type="number" min="64" max="1024" value="${Number(s.phpServerMaxMemory) || 256}">
-        </div>
-        <p style="font-size:11.5px;color:var(--text-sub);margin-top:8px;">Port is used by the built-in 127.0.0.1 preview server.</p>
+        <p style="font-size:12px;color:var(--text-sub);line-height:1.5;">
+          Used by the built-in <code>127.0.0.1</code> static preview server. Proprietary native PHP/MariaDB binaries are not bundled in this build.
+        </p>
       `,
       footerHtml: `
         <button type="button" class="hw-dlg-btn" data-action="cancel">CANCEL</button>
-        <button type="button" class="hw-dlg-btn" data-action="apply">APPLY</button>
+        <button type="button" class="hw-dlg-btn" data-action="apply">SAVE</button>
       `,
       onMount(el, h) {
         el.querySelector('[data-action="cancel"]')?.addEventListener('click', () => h.close());
         el.querySelector('[data-action="apply"]')?.addEventListener('click', async () => {
           const port = Math.min(65535, Math.max(1024, parseInt(el.querySelector('#hwPhpPort')?.value || '45267', 10) || 45267));
-          const mem = Math.min(1024, Math.max(64, parseInt(el.querySelector('#hwPhpMem')?.value || '256', 10) || 256));
-          const res = await call('updateSettings', {
-            phpServerEnabled: !!el.querySelector('#hwPhpEn')?.checked,
-            phpServerAutoRestart: !!el.querySelector('#hwPhpAuto')?.checked,
-            previewPreferredPort: port,
-            phpServerMaxMemory: mem
-          });
+          const res = await call('updateSettings', { previewPreferredPort: port });
           if (res.ok && res.settings) window.WAApp.getState().settings = res.settings;
-          toast('Done.');
+          toast(`Preview port set to ${port}.`);
           h.close();
           rerender();
         });
       }
     });
+  }
+
+  async function renderNotifications(container) {
+    const status = await call('getNotificationStatus');
+    const st = status.ok ? status : {
+      permissionGranted: false,
+      requiresRuntimePermission: true,
+      soundEnabled: true,
+      vibrateEnabled: true,
+      buildAlertsEnabled: true,
+      pushEnabled: false,
+      fcmConfigured: false,
+      fcmStatusMessage: 'Firebase google-services.json not configured.'
+    };
+
+    const paint = (cur) => {
+      container.innerHTML = `
+        <header class="top-bar">
+          <button class="icon-btn" id="ntBackBtn" type="button" aria-label="Back">${svg('chevronLeft', 22)}</button>
+          <div class="top-bar-title" style="flex:1;">Notifications &amp; Push</div>
+        </header>
+
+        <div class="apk-card">
+          <div class="apk-card-title">${svg('bell', 15)}<span>Android Permission Status</span></div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+            <div>
+              <div style="font-weight:700;font-size:14px;">${cur.permissionGranted ? 'Notifications Allowed' : 'Permission Not Granted'}</div>
+              <div style="font-size:12px;color:var(--text-sub);">Channels: <code>wa_builds</code>, <code>wa_push</code></div>
+            </div>
+            ${cur.permissionGranted
+              ? `<span class="badge success">Active</span>`
+              : `<button type="button" class="btn btn-primary btn-sm" id="ntReqPermBtn">Allow</button>`}
+          </div>
+        </div>
+
+        <div class="apk-card">
+          <div class="apk-card-title">${svg('settings', 15)}<span>Alert Preferences</span></div>
+          <div class="apk-switch-row">
+            <div><div style="font-weight:600;">APK Build Alerts</div><div style="font-size:11px;color:var(--text-muted);">Real local notification when APK finishes signing</div></div>
+            <label class="hw-switch"><input id="ntBuildSw" type="checkbox" ${cur.buildAlertsEnabled ? 'checked' : ''}><span class="hw-switch-track"></span></label>
+          </div>
+          <div class="apk-switch-row">
+            <div><div style="font-weight:600;">Sound</div><div style="font-size:11px;color:var(--text-muted);">Play notification tone for alerts</div></div>
+            <label class="hw-switch"><input id="ntSoundSw" type="checkbox" ${cur.soundEnabled ? 'checked' : ''}><span class="hw-switch-track"></span></label>
+          </div>
+          <div class="apk-switch-row">
+            <div><div style="font-weight:600;">Vibration</div><div style="font-size:11px;color:var(--text-muted);">Vibrate on build completion notifications</div></div>
+            <label class="hw-switch"><input id="ntVibeSw" type="checkbox" ${cur.vibrateEnabled ? 'checked' : ''}><span class="hw-switch-track"></span></label>
+          </div>
+        </div>
+
+        <div class="apk-card" style="border-color:${cur.fcmConfigured ? 'rgba(16,185,129,0.4)' : 'rgba(245,158,11,0.4)'};">
+          <div class="apk-card-title" style="color:${cur.fcmConfigured ? 'var(--success)' : 'var(--warning)'};">${svg('cloudUpload', 15)}<span>Remote Push (FCM)</span></div>
+          <div style="font-size:13px;font-weight:700;margin-bottom:4px;">${cur.fcmConfigured ? 'Firebase Configured' : 'Firebase Config Required'}</div>
+          <p style="font-size:12px;color:var(--text-sub);line-height:1.5;">${escapeHtml(cur.fcmStatusMessage || '')}</p>
+        </div>
+      `;
+
+      container.querySelector('#ntBackBtn')?.addEventListener('click', () => window.WANav.back());
+      container.querySelector('#ntReqPermBtn')?.addEventListener('click', () => call('requestNotificationPermission'));
+
+      const savePrefs = async () => {
+        const res = await call('updateNotificationPrefs', {
+          buildAlertsEnabled: !!container.querySelector('#ntBuildSw')?.checked,
+          soundEnabled: !!container.querySelector('#ntSoundSw')?.checked,
+          vibrateEnabled: !!container.querySelector('#ntVibeSw')?.checked
+        });
+        if (res.ok) toast('Notification settings saved.');
+      };
+      container.querySelector('#ntBuildSw')?.addEventListener('change', savePrefs);
+      container.querySelector('#ntSoundSw')?.addEventListener('change', savePrefs);
+      container.querySelector('#ntVibeSw')?.addEventListener('change', savePrefs);
+    };
+
+    const offPerm = on('notificationPermissionResult', (ev) => {
+      paint(ev);
+      if (ev.granted) toast('Notifications enabled!');
+      else if (ev.justRequested) toast('Notification permission denied.');
+    });
+
+    paint(st);
+    return () => offPerm();
   }
 
   function renderSettings(container) {
     const st = window.WAApp.getState();
     const s = st.settings;
     const storagePath = st.storage?.displayPath || 'Not selected yet';
-    const themeLabel = s.theme === 'dark' ? 'Use Dark Mode' : s.theme === 'system' ? 'Follow System Settings' : 'Use Light Mode';
-    const langLabels = { system: 'Follow System Settings', zh: '简体中文', en: 'English', es: 'Española' };
+    const themeLabel = s.theme === 'dark' ? 'Dark Mode' : s.theme === 'system' ? 'Follow System' : 'Light Mode';
+    const langLabels = { system: 'System Default', en: 'English', bn: 'বাংলা (Bangla)', es: 'Español', zh: '简体中文' };
 
     container.innerHTML = `
-      <div class="hw-page">
-        <div class="hw-back-row">
-          <button type="button" class="hw-icon-btn" id="hwStBack" aria-label="Back">${svg('arrowLeft', 24)}</button>
+      <header class="page-header">
+        <div class="page-header-left">
+          <div class="page-icon-badge">${svg('settings', 21)}</div>
+          <div>
+            <h1 class="page-title">Settings</h1>
+            <p class="page-subtitle">WA Builder Studio &bull; NIHAD AHMED</p>
+          </div>
         </div>
+      </header>
 
-        <div class="hw-big-header">
-          <span class="hw-big-header-icon">${svg('settings', 32, 2.1)}</span>
-          <h1 class="hw-big-header-title">${window.WAI18n.t('settings_panel')}</h1>
+      <div class="settings-group">
+        <div class="settings-group-label">Appearance &amp; Language</div>
+        <div class="settings-card-list">
+          <button type="button" class="setting-card" id="stThemeBtn">
+            <span class="setting-icon">${svg('moon', 19)}</span>
+            <span class="setting-body"><span class="setting-title">Theme</span><span class="setting-desc">${themeLabel}</span></span>
+            <span class="setting-trailing">${svg('chevronRight', 18)}</span>
+          </button>
+          <button type="button" class="setting-card" id="stLangBtn">
+            <span class="setting-icon">${svg('language', 19)}</span>
+            <span class="setting-body"><span class="setting-title">Language</span><span class="setting-desc">${langLabels[s.language] || 'English'}</span></span>
+            <span class="setting-trailing">${svg('chevronRight', 18)}</span>
+          </button>
         </div>
+      </div>
 
-        <div class="hw-settings-list">
-          <button type="button" class="hw-setting-card" id="hwStSymbols">
-            <span class="hw-setting-icon">${svg('keyboard', 22)}</span>
-            <span class="hw-setting-body">
-              <span class="hw-setting-title" style="display:block;">Configuration of Symbols Bar</span>
-              <span class="hw-setting-desc" style="display:block;">Use whitespace to split characters.</span>
-            </span>
+      <div class="settings-group">
+        <div class="settings-group-label">IDE &amp; Preview</div>
+        <div class="settings-card-list">
+          <button type="button" class="setting-card" id="stFontSizeBtn">
+            <span class="setting-icon">${svg('code', 19)}</span>
+            <span class="setting-body"><span class="setting-title">Editor Font Size</span><span class="setting-desc">${Number(s.editorFontSize) || 14}px</span></span>
+            <span class="setting-trailing">${svg('chevronRight', 18)}</span>
           </button>
-
-          <button type="button" class="hw-setting-card" id="hwStConsole">
-            <span class="hw-setting-icon">${svg('wrench', 22)}</span>
-            <span class="hw-setting-body">
-              <span class="hw-setting-title" style="display:block;">Switch Debug Console</span>
-              <span class="hw-setting-desc" style="display:block;">${escapeHtml(s.debugConsoleMode || 'eruda')}</span>
-            </span>
+          <button type="button" class="setting-card" id="stSymbolsBtn">
+            <span class="setting-icon">${svg('keyboard', 19)}</span>
+            <span class="setting-body"><span class="setting-title">Symbols Bar</span><span class="setting-desc">Customize quick-insert toolbar keys</span></span>
+            <span class="setting-trailing">${svg('chevronRight', 18)}</span>
           </button>
-
-          <button type="button" class="hw-setting-card" id="hwStCache">
-            <span class="hw-setting-icon">${svg('broom', 22)}</span>
-            <span class="hw-setting-body">
-              <span class="hw-setting-title" style="display:block;">Clear Cache of WebView</span>
-            </span>
+          <button type="button" class="setting-card" id="stConsoleBtn">
+            <span class="setting-icon">${svg('wrench', 19)}</span>
+            <span class="setting-body"><span class="setting-title">Debug Console</span><span class="setting-desc">${escapeHtml(s.debugConsoleMode || 'eruda')}</span></span>
+            <span class="setting-trailing">${svg('chevronRight', 18)}</span>
           </button>
-
-          <button type="button" class="hw-setting-card" id="hwStPhp">
-            <span class="hw-setting-icon">${svg('server', 22)}</span>
-            <span class="hw-setting-body">
-              <span class="hw-setting-title" style="display:block;">Configuration of PHP Server</span>
-              <span class="hw-setting-desc" style="display:block;">When you open project, HopWeb will start PHP Web Server automatically. (Port ${Number(s.previewPreferredPort) || 45267})</span>
-            </span>
+          <button type="button" class="setting-card" id="stServerBtn">
+            <span class="setting-icon">${svg('server', 19)}</span>
+            <span class="setting-body"><span class="setting-title">Local Server Port</span><span class="setting-desc">127.0.0.1:${Number(s.previewPreferredPort) || 45267}</span></span>
+            <span class="setting-trailing">${svg('chevronRight', 18)}</span>
           </button>
-
-          <button type="button" class="hw-setting-card" id="hwStDark">
-            <span class="hw-setting-icon">${svg('moon', 22)}</span>
-            <span class="hw-setting-body">
-              <span class="hw-setting-title" style="display:block;">Dark Mode Settings</span>
-              <span class="hw-setting-desc" style="display:block;">${themeLabel}</span>
-            </span>
+          <button type="button" class="setting-card" id="stCacheBtn">
+            <span class="setting-icon">${svg('broom', 19)}</span>
+            <span class="setting-body"><span class="setting-title">Clear WebView Cache</span><span class="setting-desc">Free temporary cached preview files</span></span>
+            <span class="setting-trailing">${svg('chevronRight', 18)}</span>
           </button>
+        </div>
+      </div>
 
-          <button type="button" class="hw-setting-card" id="hwStLang">
-            <span class="hw-setting-icon">${svg('language', 22)}</span>
-            <span class="hw-setting-body">
-              <span class="hw-setting-title" style="display:block;">Display Language</span>
-              <span class="hw-setting-desc" style="display:block;">${langLabels[s.language] || 'English'}</span>
-            </span>
+      <div class="settings-group">
+        <div class="settings-group-label">Storage &amp; Notifications</div>
+        <div class="settings-card-list">
+          <button type="button" class="setting-card" id="stStorageBtn">
+            <span class="setting-icon">${svg('storage', 19)}</span>
+            <span class="setting-body"><span class="setting-title">Project Storage Folder</span><span class="setting-desc">${escapeHtml(storagePath)}</span></span>
+            <span class="setting-trailing">${svg('chevronRight', 18)}</span>
           </button>
+          <button type="button" class="setting-card" id="stNotifBtn" data-testid="settings_notifications_button">
+            <span class="setting-icon">${svg('bell', 19)}</span>
+            <span class="setting-body"><span class="setting-title">Notifications &amp; Push (FCM)</span><span class="setting-desc">Permissions, channels, sound &amp; vibration</span></span>
+            <span class="setting-trailing">${svg('chevronRight', 18)}</span>
+          </button>
+        </div>
+      </div>
 
-          <button type="button" class="hw-setting-card" id="hwStStorage">
-            <span class="hw-setting-icon">${svg('storage', 22)}</span>
-            <span class="hw-setting-body">
-              <span class="hw-setting-title" style="display:block;">Storage Directory</span>
-              <span class="hw-setting-desc" style="display:block;">${escapeHtml(storagePath)}</span>
-            </span>
+      <div class="settings-group">
+        <div class="settings-group-label">Creator &amp; App</div>
+        <div class="settings-card-list">
+          <button type="button" class="setting-card" id="stDevBtn">
+            <span class="setting-icon">${svg('user', 19)}</span>
+            <span class="setting-body"><span class="setting-title">Developer Profile</span><span class="setting-desc">NIHAD AHMED &bull; App Owner &amp; Lead Developer</span></span>
+            <span class="setting-trailing">${svg('chevronRight', 18)}</span>
+          </button>
+          <button type="button" class="setting-card" id="stAboutBtn">
+            <span class="setting-icon">${svg('info', 19)}</span>
+            <span class="setting-body"><span class="setting-title">About WA Builder Studio</span><span class="setting-desc">Version 1.0.0 &bull; Brand: WA Builder</span></span>
+            <span class="setting-trailing">${svg('chevronRight', 18)}</span>
           </button>
         </div>
       </div>
     `;
 
-    container.querySelector('#hwStBack')?.addEventListener('click', () => window.WANav.back());
-    container.querySelector('#hwStSymbols')?.addEventListener('click', () => openSymbolsDialog(() => renderSettings(container)));
-    container.querySelector('#hwStConsole')?.addEventListener('click', () => openDebugConsoleDialog(() => renderSettings(container)));
-    container.querySelector('#hwStCache')?.addEventListener('click', async () => {
-      const m = openModal({
-        title: 'Clear Cache of WebView',
-        closable: false,
-        bodyHtml: `<div style="display:flex;align-items:center;gap:12px;"><div class="hw-spinner"></div><span>Clearing cache...</span></div>`
-      });
-      await call('clearCache');
-      setTimeout(() => { m?.close(); toast('Done.'); }, 260);
-    });
-    container.querySelector('#hwStPhp')?.addEventListener('click', () => openPhpConfigDialog(() => renderSettings(container)));
-    container.querySelector('#hwStDark')?.addEventListener('click', () => {
+    container.querySelector('#stThemeBtn')?.addEventListener('click', () => {
       radioDialog({
-        title: 'Dark Mode Settings',
+        title: 'Appearance Theme',
         options: [
-          { value: 'dark', label: 'Use Dark Mode' },
-          { value: 'light', label: 'Use Light Mode' },
+          { value: 'dark', label: 'Dark Mode (Recommended)' },
+          { value: 'light', label: 'Light Mode' },
           { value: 'system', label: 'Follow System Settings' }
         ],
-        selectedValue: s.theme || 'light',
+        selectedValue: s.theme || 'dark',
         onSelect: async (val) => {
           const res = await call('updateSettings', { theme: val });
-          if (res.ok && res.settings) {
-            window.WAApp.getState().settings = res.settings;
-            window.WAApp.applyTheme(res.settings);
-          }
+          if (res.ok && res.settings) { window.WAApp.getState().settings = res.settings; window.WAApp.applyTheme(res.settings); }
           renderSettings(container);
         }
       });
     });
-    container.querySelector('#hwStLang')?.addEventListener('click', () => {
+
+    container.querySelector('#stLangBtn')?.addEventListener('click', () => {
       radioDialog({
         title: 'Display Language',
         options: [
-          { value: 'system', label: 'Follow System Settings' },
-          { value: 'zh', label: '简体中文' },
           { value: 'en', label: 'English' },
-          { value: 'es', label: 'Española' }
+          { value: 'bn', label: 'বাংলা (Bangla)' },
+          { value: 'es', label: 'Español' },
+          { value: 'zh', label: '简体中文' },
+          { value: 'system', label: 'Follow System Settings' }
         ],
         selectedValue: s.language || 'en',
         onSelect: async (val) => {
           const res = await call('updateSettings', { language: val });
-          if (res.ok && res.settings) {
-            window.WAApp.getState().settings = res.settings;
-            window.WAI18n.setLanguage(val);
-          }
+          if (res.ok && res.settings) { window.WAApp.getState().settings = res.settings; window.WAI18n.setLanguage(val); }
           renderSettings(container);
         }
       });
     });
-    container.querySelector('#hwStStorage')?.addEventListener('click', () => {
-      call('pickStorageDirectory');
+
+    container.querySelector('#stFontSizeBtn')?.addEventListener('click', () => {
+      radioDialog({
+        title: 'Editor Font Size',
+        options: [12, 13, 14, 15, 16, 18, 20].map((n) => ({ value: String(n), label: `${n}px` })),
+        selectedValue: String(Number(s.editorFontSize) || 14),
+        onSelect: async (val) => {
+          const res = await call('updateSettings', { editorFontSize: Number(val) });
+          if (res.ok && res.settings) window.WAApp.getState().settings = res.settings;
+          renderSettings(container);
+        }
+      });
     });
+
+    container.querySelector('#stSymbolsBtn')?.addEventListener('click', () => openSymbolsDialog(() => renderSettings(container)));
+    container.querySelector('#stConsoleBtn')?.addEventListener('click', () => {
+      radioDialog({
+        title: 'Debug Console',
+        options: [
+          { value: 'eruda', label: 'Eruda' },
+          { value: 'vconsole', label: 'vConsole' },
+          { value: 'none', label: 'None' }
+        ],
+        selectedValue: s.debugConsoleMode || 'eruda',
+        onSelect: async (val) => {
+          const res = await call('updateSettings', { debugConsoleMode: val });
+          if (res.ok && res.settings) window.WAApp.getState().settings = res.settings;
+          renderSettings(container);
+        }
+      });
+    });
+    container.querySelector('#stServerBtn')?.addEventListener('click', () => openServerConfigDialog(() => renderSettings(container)));
+    container.querySelector('#stCacheBtn')?.addEventListener('click', async () => {
+      await call('clearCache');
+      toast('WebView cache cleared.');
+    });
+    container.querySelector('#stStorageBtn')?.addEventListener('click', () => call('pickStorageDirectory'));
+    container.querySelector('#stNotifBtn')?.addEventListener('click', () => window.WANav.navigate('notifications'));
+    container.querySelector('#stDevBtn')?.addEventListener('click', () => window.WANav.navigate('developer'));
+    container.querySelector('#stAboutBtn')?.addEventListener('click', () => window.WANav.navigate('about'));
   }
 
   function renderAbout(container) {
     container.innerHTML = `
-      <div class="hw-about">
-        <div class="hw-about-top">
-          <button type="button" class="hw-icon-btn" id="hwAbBack" aria-label="Back">${svg('arrowLeft', 24)}</button>
-        </div>
+      <header class="top-bar">
+        <button class="icon-btn" id="abBackBtn" type="button" aria-label="Back">${svg('chevronLeft', 22)}</button>
+        <div class="top-bar-title" style="flex:1;">About</div>
+      </header>
 
-        <div class="hw-about-brand">Venter</div>
-        <div class="hw-about-version">
-          <span class="hw-about-appname">HopWeb</span>
-          <span class="hw-about-ver">2.7.6</span>
-        </div>
+      <div class="dev-card" style="margin-bottom:14px;">
+        <div style="margin-bottom:12px;">${studioLogo(74)}</div>
+        <h1 style="font-size:23px;font-weight:800;letter-spacing:-0.02em;">WA Builder Studio</h1>
+        <div style="font-size:12.5px;color:var(--primary);font-weight:700;margin-top:4px;">Version 1.0.0 &bull; Brand: WA Builder</div>
+        <div style="font-size:13px;color:var(--text-sub);margin-top:8px;">Created &amp; Developed by <strong>NIHAD AHMED</strong></div>
+        <div style="font-size:11.5px;color:var(--text-muted);margin-top:4px;">Storage Folder: <code>WA Builder Project</code></div>
+      </div>
 
-        <div class="hw-about-list">
-          <button type="button" class="hw-setting-card" id="hwAbWeb">
-            <span class="hw-setting-icon">${svg('globe', 22)}</span>
-            <span class="hw-setting-body"><span class="hw-setting-title">Support Website</span></span>
-          </button>
-          <button type="button" class="hw-setting-card" id="hwAbUpdate">
-            <span class="hw-setting-icon">${svg('update', 22)}</span>
-            <span class="hw-setting-body"><span class="hw-setting-title">Check Update</span></span>
-          </button>
-          <button type="button" class="hw-setting-card" id="hwAbLog">
-            <span class="hw-setting-icon">${svg('lightbulb', 22)}</span>
-            <span class="hw-setting-body"><span class="hw-setting-title">Update Log</span></span>
-          </button>
-          <button type="button" class="hw-setting-card" id="hwAbCopy">
-            <span class="hw-setting-icon">${svg('copyright', 22)}</span>
-            <span class="hw-setting-body"><span class="hw-setting-title">Copyright Information</span></span>
-          </button>
-        </div>
-
-        <div class="hw-about-footer">
-          <button type="button" class="hw-link-btn" id="hwAbTerms">USER-AGREEMENT</button>
-          <button type="button" class="hw-link-btn" id="hwAbPrivacy">PRIVACY-POLICY</button>
-        </div>
+      <div class="settings-card-list">
+        <button type="button" class="setting-card" id="abDevBtn">
+          <span class="setting-icon">${svg('user', 19)}</span>
+          <span class="setting-body"><span class="setting-title">Developer Profile</span><span class="setting-desc">NIHAD AHMED</span></span>
+          <span class="setting-trailing">${svg('chevronRight', 18)}</span>
+        </button>
+        <button type="button" class="setting-card" id="abWebBtn">
+          <span class="setting-icon">${svg('globe', 19)}</span>
+          <span class="setting-body"><span class="setting-title">Official Website</span><span class="setting-desc">nihad.gt.tc</span></span>
+          <span class="setting-trailing">${svg('externalLink', 16)}</span>
+        </button>
+        <button type="button" class="setting-card" id="abPrivacyBtn">
+          <span class="setting-icon">${svg('shield', 19)}</span>
+          <span class="setting-body"><span class="setting-title">Privacy &amp; Architecture</span><span class="setting-desc">Offline-first SAF storage, zero trackers</span></span>
+          <span class="setting-trailing">${svg('chevronRight', 18)}</span>
+        </button>
       </div>
     `;
 
-    container.querySelector('#hwAbBack')?.addEventListener('click', () => window.WANav.back());
-    container.querySelector('#hwAbWeb')?.addEventListener('click', () => {
-      call('openExternalUrl', { url: 'https://github.com' });
-    });
-    container.querySelector('#hwAbUpdate')?.addEventListener('click', () => {
-      toast('You are up to date (2.7.6).');
-    });
-    container.querySelector('#hwAbLog')?.addEventListener('click', () => {
+    container.querySelector('#abBackBtn')?.addEventListener('click', () => window.WANav.back());
+    container.querySelector('#abDevBtn')?.addEventListener('click', () => window.WANav.navigate('developer'));
+    container.querySelector('#abWebBtn')?.addEventListener('click', () => call('openExternalUrl', { url: 'https://nihad.gt.tc' }));
+    container.querySelector('#abPrivacyBtn')?.addEventListener('click', () => {
       openModal({
-        title: 'Update Log',
+        title: 'Privacy & Architecture',
         bodyHtml: `
-          <div style="font-size:13.5px;line-height:1.6;color:var(--text-sub);">
-            <p><strong>2.7.6</strong></p>
-            <p>• Complete HopWeb UI layout and workflow replication.</p>
-            <p>• CodeMirror 6 editor with Symbols Bar, Func tools, Find &amp; Replace, and left file drawer.</p>
-            <p>• Local 127.0.0.1 preview server with PC Mode toggle and console inspector.</p>
-            <p>• Real HTTPS GitHub repository archive clone and SAF file management.</p>
+          <div style="font-size:13px;color:var(--text-sub);line-height:1.6;">
+            <p><strong>Local Storage:</strong> All website projects remain on your device inside the folder you select via Android SAF (<code>WA Builder Project</code>).</p>
+            <p style="margin-top:8px;"><strong>Real APK Building:</strong> Projects are packaged directly on-device into an Android WebView wrapper APK and cryptographically signed (v1 + v2) with a persistent local RSA certificate.</p>
+            <p style="margin-top:8px;"><strong>Zero Trackers:</strong> No advertising SDKs or hidden telemetry are included.</p>
           </div>
         `,
-        footerHtml: `<button type="button" class="hw-dlg-btn" data-action="ok">OK</button>`,
-        onMount(el, h) { el.querySelector('[data-action="ok"]')?.addEventListener('click', () => h.close()); }
-      });
-    });
-    container.querySelector('#hwAbCopy')?.addEventListener('click', () => {
-      openModal({
-        title: 'Copyright Information',
-        bodyHtml: `<p style="font-size:13.5px;color:var(--text-sub);line-height:1.55;">Built with CodeMirror 6 and Android Storage Access Framework (SAF). Original proprietary third-party native binaries, analytics SDKs, and remote server credentials are intentionally excluded.</p>`,
-        footerHtml: `<button type="button" class="hw-dlg-btn" data-action="ok">OK</button>`,
-        onMount(el, h) { el.querySelector('[data-action="ok"]')?.addEventListener('click', () => h.close()); }
-      });
-    });
-    container.querySelector('#hwAbTerms')?.addEventListener('click', () => {
-      openModal({
-        title: 'User Agreement',
-        bodyHtml: `<p style="font-size:13.5px;color:var(--text-sub);line-height:1.55;">All website projects stay on your device inside the folder you select via Android SAF. You retain full ownership of your files.</p>`,
-        footerHtml: `<button type="button" class="hw-dlg-btn" data-action="ok">OK</button>`,
-        onMount(el, h) { el.querySelector('[data-action="ok"]')?.addEventListener('click', () => h.close()); }
-      });
-    });
-    container.querySelector('#hwAbPrivacy')?.addEventListener('click', () => {
-      openModal({
-        title: 'Privacy Policy',
-        bodyHtml: `<p style="font-size:13.5px;color:var(--text-sub);line-height:1.55;">This app contains no analytics trackers, advertising SDKs, or telemetry uploads. Network access is only used when you explicitly clone a GitHub repository over HTTPS.</p>`,
         footerHtml: `<button type="button" class="hw-dlg-btn" data-action="ok">OK</button>`,
         onMount(el, h) { el.querySelector('[data-action="ok"]')?.addEventListener('click', () => h.close()); }
       });
@@ -329,5 +374,6 @@
   }
 
   window.WANav.register('settings', renderSettings);
+  window.WANav.register('notifications', renderNotifications);
   window.WANav.register('about', renderAbout);
 })();

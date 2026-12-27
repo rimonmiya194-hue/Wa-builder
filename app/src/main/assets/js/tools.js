@@ -304,10 +304,18 @@
             <p class="page-subtitle">${activeProj ? `Active: ${escapeHtml(activeProj)}` : 'Utilities & publishing'}</p>
           </div>
         </div>
-        <button class="icon-btn" id="toolsPaletteBtn" type="button" aria-label="Command palette">${svg('command', 19)}</button>
+        <button class="icon-btn" id="toolsGitBtn" type="button" aria-label="Clone GitHub">${svg('git', 19)}</button>
       </header>
 
       <div class="tools-grid">
+        <button type="button" class="tool-tile featured" id="tBuildApk" data-testid="tools_build_apk_tile">
+          <div class="tool-tile-icon">${svg('android', 22)}</div>
+          <div style="flex:1;min-width:0;">
+            <div class="tool-tile-title">Build Signed Android APK</div>
+            <div class="tool-tile-desc">Compile your web project into a real v1 + v2 signed, installable APK</div>
+          </div>
+          <span style="color:var(--primary);">${svg('chevronRight', 18)}</span>
+        </button>
         <button type="button" class="tool-tile" id="tLivePreview">
           <div class="tool-tile-icon">${svg('eye', 20)}</div>
           <div class="tool-tile-title">Live Preview</div>
@@ -351,23 +359,29 @@
       </div>
 
       <section class="settings-group">
-        <div class="settings-group-label">Learn &amp; Shortcuts</div>
+        <div class="settings-group-label">Import &amp; Creator</div>
         <div class="settings-card-list">
           <button type="button" class="setting-card" id="tImportZip">
             <div class="setting-icon">${svg('upload', 20)}</div>
             <div class="setting-body"><div class="setting-title">Import ZIP / Folder</div><div class="setting-desc">Safely extract a website into WA Builder Project</div></div>
             <span class="setting-trailing">${svg('chevronRight', 18)}</span>
           </button>
-          <button type="button" class="setting-card" id="tHelpCenter">
-            <div class="setting-icon">${svg('book', 20)}</div>
-            <div class="setting-body"><div class="setting-title">Help Center &amp; Docs</div><div class="setting-desc">Guides, troubleshooting &amp; honest limitations</div></div>
+          <button type="button" class="setting-card" id="tGitClone">
+            <div class="setting-icon">${svg('git', 20)}</div>
+            <div class="setting-body"><div class="setting-title">Clone GitHub Repository</div><div class="setting-desc">HTTPS archive clone into your workspace</div></div>
+            <span class="setting-trailing">${svg('chevronRight', 18)}</span>
+          </button>
+          <button type="button" class="setting-card" id="tDevProfile">
+            <div class="setting-icon">${svg('user', 20)}</div>
+            <div class="setting-body"><div class="setting-title">Developer Profile</div><div class="setting-desc">NIHAD AHMED &mdash; Creator of WA Builder Studio</div></div>
             <span class="setting-trailing">${svg('chevronRight', 18)}</span>
           </button>
         </div>
       </section>
     `;
 
-    container.querySelector('#toolsPaletteBtn')?.addEventListener('click', () => window.WAPalette?.openCommandPalette?.());
+    container.querySelector('#toolsGitBtn')?.addEventListener('click', () => window.WAApp.openCloneGitDialog());
+    container.querySelector('#tBuildApk')?.addEventListener('click', () => window.WANav.navigate('apkbuilder', { projectName: activeProj }));
     container.querySelector('#tLivePreview')?.addEventListener('click', () => {
       if (!activeProj) return toast('Create a project first.', 'info');
       window.WANav.navigate('preview', { projectName: activeProj, entryFile: 'index.html' });
@@ -383,7 +397,8 @@
     container.querySelector('#tColorTool')?.addEventListener('click', () => window.WADevTools.openColorGradientTool(null));
     container.querySelector('#tSnippets')?.addEventListener('click', () => window.WADevTools.openSnippetsLibrary(null));
     container.querySelector('#tImportZip')?.addEventListener('click', () => window.WAProjects.openImportSheet());
-    container.querySelector('#tHelpCenter')?.addEventListener('click', () => window.WANav.navigate('help'));
+    container.querySelector('#tGitClone')?.addEventListener('click', () => window.WAApp.openCloneGitDialog());
+    container.querySelector('#tDevProfile')?.addEventListener('click', () => window.WANav.navigate('developer'));
   }
 
   window.WATools = {

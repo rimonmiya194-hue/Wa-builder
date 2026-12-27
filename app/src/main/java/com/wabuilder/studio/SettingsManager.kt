@@ -9,7 +9,7 @@ class SettingsManager(private val context: Context) {
   private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
   var theme: String
-    get() = prefs.getString(KEY_THEME, "light") ?: "light"
+    get() = prefs.getString(KEY_THEME, "dark") ?: "dark"
     set(value) {
       val normalized = when (value) {
         "dark", "system" -> value
@@ -166,6 +166,22 @@ class SettingsManager(private val context: Context) {
     get() = prefs.getBoolean(KEY_ONBOARDING_DONE, false)
     set(value) = prefs.edit().putBoolean(KEY_ONBOARDING_DONE, value).apply()
 
+  var notifSound: Boolean
+    get() = prefs.getBoolean(KEY_NOTIF_SOUND, true)
+    set(value) = prefs.edit().putBoolean(KEY_NOTIF_SOUND, value).apply()
+
+  var notifVibrate: Boolean
+    get() = prefs.getBoolean(KEY_NOTIF_VIBRATE, true)
+    set(value) = prefs.edit().putBoolean(KEY_NOTIF_VIBRATE, value).apply()
+
+  var notifBuildAlerts: Boolean
+    get() = prefs.getBoolean(KEY_NOTIF_BUILD_ALERTS, true)
+    set(value) = prefs.edit().putBoolean(KEY_NOTIF_BUILD_ALERTS, value).apply()
+
+  var notifPushEnabled: Boolean
+    get() = prefs.getBoolean(KEY_NOTIF_PUSH_ENABLED, false)
+    set(value) = prefs.edit().putBoolean(KEY_NOTIF_PUSH_ENABLED, value).apply()
+
   fun resolveEffectiveDark(): Boolean {
     return when (theme) {
       "dark" -> true
@@ -208,6 +224,10 @@ class SettingsManager(private val context: Context) {
       put("phpServerAutoRestart", phpServerAutoRestart)
       put("phpServerMaxMemory", phpServerMaxMemory)
       put("onboardingCompleted", onboardingCompleted)
+      put("notifSound", notifSound)
+      put("notifVibrate", notifVibrate)
+      put("notifBuildAlerts", notifBuildAlerts)
+      put("notifPushEnabled", notifPushEnabled)
     }
   }
 
@@ -242,6 +262,10 @@ class SettingsManager(private val context: Context) {
     if (json.has("phpServerAutoRestart")) phpServerAutoRestart = json.optBoolean("phpServerAutoRestart", phpServerAutoRestart)
     if (json.has("phpServerMaxMemory")) phpServerMaxMemory = json.optInt("phpServerMaxMemory", phpServerMaxMemory)
     if (json.has("onboardingCompleted")) onboardingCompleted = json.optBoolean("onboardingCompleted", onboardingCompleted)
+    if (json.has("notifSound")) notifSound = json.optBoolean("notifSound", notifSound)
+    if (json.has("notifVibrate")) notifVibrate = json.optBoolean("notifVibrate", notifVibrate)
+    if (json.has("notifBuildAlerts")) notifBuildAlerts = json.optBoolean("notifBuildAlerts", notifBuildAlerts)
+    if (json.has("notifPushEnabled")) notifPushEnabled = json.optBoolean("notifPushEnabled", notifPushEnabled)
     return toJson()
   }
 
@@ -279,6 +303,10 @@ class SettingsManager(private val context: Context) {
     private const val KEY_PHP_SERVER_AUTO_RESTART = "php_server_auto_restart"
     private const val KEY_PHP_SERVER_MAX_MEMORY = "php_server_max_memory"
     private const val KEY_ONBOARDING_DONE = "onboarding_completed"
+    private const val KEY_NOTIF_SOUND = "notif_sound"
+    private const val KEY_NOTIF_VIBRATE = "notif_vibrate"
+    private const val KEY_NOTIF_BUILD_ALERTS = "notif_build_alerts"
+    private const val KEY_NOTIF_PUSH_ENABLED = "notif_push_enabled"
     const val DEFAULT_SYMBOLS_BAR = "< > { } [ ] ( ) ; , . : ' & = + # \" ! ? % * - _ / | \$ @ ~ \\"
   }
 }

@@ -1,32 +1,48 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="light">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self' https://appassets.wabuilder.local data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data: blob:;">
-  <title>HopWeb</title>
-  <link rel="stylesheet" href="css/hopweb.css">
+  <title>WA Builder Studio</title>
+  <link rel="stylesheet" href="css/studio.css">
 </head>
 <body>
-  <!-- Splash Screen (BootActivity) -->
-  <div id="splashScreen" class="hw-splash" role="status" aria-label="Loading HopWeb">
-    <div class="hw-splash-center" id="splashLogo"></div>
-    <div class="hw-splash-footer">Venter</div>
+  <!-- Premium Launch Splash -->
+  <div id="splashScreen" class="wa-splash" role="status" aria-label="Loading WA Builder Studio">
+    <div class="wa-splash-glow"></div>
+    <div class="wa-splash-center">
+      <div id="splashLogo" class="wa-splash-logo"></div>
+      <div class="wa-splash-title">WA Builder Studio</div>
+      <div class="wa-splash-sub">Mobile Web IDE &amp; APK Builder</div>
+    </div>
+    <div class="wa-splash-footer">
+      <span class="wa-splash-credit-label">Created &amp; Developed by</span>
+      <span class="wa-splash-credit-name">NIHAD AHMED</span>
+    </div>
   </div>
 
   <!-- App Shell -->
-  <div id="appShell" class="hw-shell">
-    <main id="viewContainer" class="hw-view" aria-live="polite"></main>
+  <div id="appShell" class="wa-shell">
+    <main id="viewContainer" class="wa-view" aria-live="polite"></main>
 
-    <!-- Bottom Navigation (EXACT 2 tabs: Home & ideaSky) -->
-    <nav id="bottomNav" class="hw-bottom-nav" aria-label="Primary navigation">
-      <button class="hw-nav-item active" data-route="home" type="button" aria-label="Home">
-        <span class="hw-nav-icon" data-nav-icon="home"></span>
-        <span class="hw-nav-label" data-i18n="nav_home">Home</span>
+    <!-- Bottom Navigation (4 Primary Tabs) -->
+    <nav id="bottomNav" class="wa-bottom-nav" aria-label="Primary navigation">
+      <button class="wa-nav-item active" data-route="home" type="button" aria-label="Home">
+        <span class="wa-nav-pill"><span class="wa-nav-icon" data-nav-icon="home"></span></span>
+        <span class="wa-nav-label" data-i18n="nav_home">Home</span>
       </button>
-      <button class="hw-nav-item" data-route="ideasky" type="button" aria-label="ideaSky">
-        <span class="hw-nav-icon" data-nav-icon="ideasky"></span>
-        <span class="hw-nav-label">ideaSky</span>
+      <button class="wa-nav-item" data-route="projects" type="button" aria-label="Projects">
+        <span class="wa-nav-pill"><span class="wa-nav-icon" data-nav-icon="projects"></span></span>
+        <span class="wa-nav-label" data-i18n="nav_projects">Projects</span>
+      </button>
+      <button class="wa-nav-item" data-route="tools" type="button" aria-label="Tools">
+        <span class="wa-nav-pill"><span class="wa-nav-icon" data-nav-icon="tools"></span></span>
+        <span class="wa-nav-label" data-i18n="nav_tools">Tools</span>
+      </button>
+      <button class="wa-nav-item" data-route="settings" type="button" aria-label="Settings">
+        <span class="wa-nav-pill"><span class="wa-nav-icon" data-nav-icon="settings"></span></span>
+        <span class="wa-nav-label" data-i18n="nav_settings">Settings</span>
       </button>
     </nav>
   </div>
@@ -43,11 +59,14 @@
   <script src="js/storage.js"></script>
   <script src="js/components.js"></script>
   <script src="js/navigation.js"></script>
+  <script src="js/devtools.js"></script>
+  <script src="js/developer.js"></script>
   <script src="js/projects.js"></script>
   <script src="js/filemanager.js"></script>
-  <script src="js/appconvert.js"></script>
+  <script src="js/apkbuilder.js"></script>
   <script src="js/editor.js"></script>
   <script src="js/preview.js"></script>
+  <script src="js/tools.js"></script>
   <script src="js/settings.js"></script>
   <script src="js/app.js"></script>
 </body>

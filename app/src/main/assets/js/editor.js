@@ -211,24 +211,41 @@
     if (!tab || !cmHandle) return;
     if (tab.language === 'json' && typeof cmHandle.formatJson === 'function') {
       cmHandle.formatJson();
-      toast('Formatted.');
+      toast('JSON formatted.');
       return;
     }
     const raw = cmHandle.getValue();
-    const lines = raw.split('\n');
-    let indent = 0;
-    const out = lines.map((ln) => {
-      const t = ln.trim();
-      if (!t) return '';
-      if (/^(\}|\]|<\/)/.test(t)) indent = Math.max(0, indent - 1);
-      const res = '  '.repeat(indent) + t;
-      if (/(\{|\[)$/.test(t) || (/^<[a-zA-Z][^/]*>$/.test(t) && !/^<(meta|link|img|br|hr|input|!)/i.test(t) && !t.includes('</'))) {
-        indent++;
-      }
-      return res;
-    }).join('\n');
+    let out = raw;
+    if (window.WADevTools) {
+      if (tab.language === 'html') out = window.WADevTools.formatHtml(raw);
+      else if (tab.language === 'css') out = window.WADevTools.formatCss(raw);
+      else if (tab.language === 'javascript' || tab.language === 'js') out = window.WADevTools.formatJs(raw);
+      else out = window.WADevTools.formatJs(raw);
+    }
     cmHandle.setValue(out);
     toast('Formatted.');
+  }
+
+  function validateCurrentTab() {
+    const tab = currentTab();
+    if (!tab || !cmHandle) return;
+    const raw = cmHandle.getValue();
+    let issues = [];
+    if (tab.language === 'json') {
+      try { JSON.parse(raw); } catch (e) { issues = [e.message || 'Invalid JSON']; }
+    } else if (window.WADevTools) {
+      if (tab.language === 'html') issues = window.WADevTools.validateHtml(raw);
+      else if (tab.language === 'css') issues = window.WADevTools.validateCss(raw);
+      else if (tab.language === 'javascript' || tab.language === 'js') issues = window.WADevTools.validateJs(raw);
+    }
+    openModal({
+      title: `Validate ${tab.name}`,
+      bodyHtml: issues.length === 0
+        ? `<div class="audit-item"><span class="audit-dot ok">${svg('check', 14)}</span><span>No syntax issues detected in <strong>${escapeHtml(tab.name)}</strong>.</span></div>`
+        : issues.map((msg) => `<div class="audit-item"><span class="audit-dot err">${svg('warning', 14)}</span><span>${escapeHtml(msg)}</span></div>`).join(''),
+      footerHtml: `<button type="button" class="hw-dlg-btn" data-action="ok">OK</button>`,
+      onMount(el, h) { el.querySelector('[data-action="ok"]')?.addEventListener('click', () => h.close()); }
+    });
   }
 
   function findNext(needle) {
@@ -493,7 +510,8 @@
   function openOverflowMenu(anchorEl) {
     // EXACT 7 items matching HopWeb 2.7.6 video 04:59
     showPopupMenu(anchorEl, [
-      { label: 'Format', onClick: simpleFormat },
+      { label: 'Format Code', onClick: simpleFormat },
+      { label: 'Validate Syntax', onClick: validateCurrentTab },
       {
         label: 'Jump To Line',
         onClick: () => {
@@ -570,14 +588,17 @@
       <div class="hw-editor-screen">
         <div class="hw-editor-topbar">
           <div class="hw-editor-brand">
-            <div class="hw-editor-title">HopWeb</div>
-            <div class="hw-editor-pos" id="edPosLabel">1:1</div>
+            <button type="button" class="hw-icon-btn" id="edBackBtn" aria-label="Back" style="width:38px;height:38px;min-width:38px;min-height:38px;">${svg('chevronLeft', 21)}</button>
+            <div style="min-width:0;">
+              <div class="hw-editor-title">${escapeHtml(activeProject)}</div>
+              <div class="hw-editor-pos" id="edPosLabel">1:1</div>
+            </div>
           </div>
           <div class="hw-editor-actions">
-            <button type="button" class="hw-icon-btn" id="edUndoBtn" aria-label="Undo">${svg('undo', 20)}</button>
-            <button type="button" class="hw-icon-btn" id="edRedoBtn" aria-label="Redo">${svg('redo', 20)}</button>
-            <button type="button" class="hw-icon-btn" id="edSaveBtn" aria-label="Save">${svg('save', 20)}</button>
-            <button type="button" class="hw-icon-btn" id="edMoreBtn" aria-label="More">${svg('more', 20)}</button>
+            <button type="button" class="hw-icon-btn" id="edUndoBtn" aria-label="Undo" style="width:40px;height:40px;min-width:40px;min-height:40px;">${svg('undo', 19)}</button>
+            <button type="button" class="hw-icon-btn" id="edRedoBtn" aria-label="Redo" style="width:40px;height:40px;min-width:40px;min-height:40px;">${svg('redo', 19)}</button>
+            <button type="button" class="hw-icon-btn" id="edSaveBtn" aria-label="Save" style="width:40px;height:40px;min-width:40px;min-height:40px;color:var(--primary);">${svg('save', 19)}</button>
+            <button type="button" class="hw-icon-btn" id="edMoreBtn" aria-label="More" style="width:40px;height:40px;min-width:40px;min-height:40px;">${svg('more', 19)}</button>
           </div>
         </div>
         <div class="hw-tab-strip" id="edTabStrip"></div>
@@ -590,6 +611,7 @@
       </div>
     `;
 
+    container.querySelector('#edBackBtn')?.addEventListener('click', () => window.WANav.back());
     container.querySelector('#edUndoBtn')?.addEventListener('click', () => cmHandle && cmHandle.undo());
     container.querySelector('#edRedoBtn')?.addEventListener('click', () => cmHandle && cmHandle.redo());
     container.querySelector('#edSaveBtn')?.addEventListener('click', () => {
@@ -609,8 +631,10 @@
       if (res.ok && Array.isArray(res.files)) projectFiles = res.files;
     });
 
-    if (params.filePath) {
-      openFile(params.filePath, params.line);
+    const targetPath = params.filePath || params.path;
+    const targetLine = params.line || params.jumpLine;
+    if (targetPath) {
+      openFile(targetPath, targetLine);
     } else {
       applyCM();
     }

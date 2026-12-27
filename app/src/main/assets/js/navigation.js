@@ -1,5 +1,5 @@
 (function () {
-  const PRIMARY_TABS = ['home', 'ideasky'];
+  const PRIMARY_TABS = ['home', 'projects', 'tools', 'settings'];
   const historyStack = [];
   const routes = new Map();
   let currentRoute = 'home';
@@ -43,18 +43,16 @@
     viewContainer?.classList.toggle('preview-mode', routeName === 'preview');
     toastRoot?.classList.toggle('no-nav', !isPrimary);
 
-    document.querySelectorAll('.hw-nav-item').forEach((btn) => {
+    document.querySelectorAll('.wa-nav-item').forEach((btn) => {
       const r = btn.getAttribute('data-route');
       const active = r === routeName;
       btn.classList.toggle('active', active);
-      const iconEl = btn.querySelector('.hw-nav-icon');
-      if (iconEl) {
-        if (r === 'home') {
-          iconEl.innerHTML = window.WAIcons.svg(active ? 'homeFilled' : 'home', 24, 1.9);
-        } else if (r === 'ideasky') {
-          iconEl.innerHTML = window.WAIcons.ideaSkyLogo(23);
-        }
-      }
+      const iconEl = btn.querySelector('.wa-nav-icon');
+      if (!iconEl) return;
+      if (r === 'home') iconEl.innerHTML = window.WAIcons.svg(active ? 'homeFilled' : 'home', 22, 1.9);
+      else if (r === 'projects') iconEl.innerHTML = window.WAIcons.svg(active ? 'projectsFilled' : 'projects', 22, 1.9);
+      else if (r === 'tools') iconEl.innerHTML = window.WAIcons.svg('tools', 21, active ? 2.2 : 1.85);
+      else if (r === 'settings') iconEl.innerHTML = window.WAIcons.svg('settings', 21, active ? 2.2 : 1.85);
     });
   }
 

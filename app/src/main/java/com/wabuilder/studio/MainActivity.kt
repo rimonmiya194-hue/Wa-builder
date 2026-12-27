@@ -1,10 +1,12 @@
 package com.wabuilder.studio
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.view.ViewGroup
 import android.webkit.ConsoleMessage
@@ -20,6 +22,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import android.provider.OpenableColumns
+import android.provider.Settings
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
@@ -44,6 +47,8 @@ class MainActivity : ComponentActivity(), WebAppBridge.HostCallbacks {
   private lateinit var localServer: LocalPreviewServer
   private lateinit var exportBackupManager: ExportBackupManager
   private lateinit var searchManager: SearchManager
+  private lateinit var apkBuilder: ApkBuilder
+  private lateinit var notificationHelper: NotificationManagerHelper
   private lateinit var previewOverlay: PreviewOverlayController
   private lateinit var rootContainer: FrameLayout
   private lateinit var webView: WebView
@@ -52,6 +57,9 @@ class MainActivity : ComponentActivity(), WebAppBridge.HostCallbacks {
   private var pendingExportIncludeMeta: Boolean = false
   private var pendingImportProject: String = ""
   private var pendingImportParentPath: String = ""
+  private var pendingApkSaveName: String = ""
+  private var pendingApkIconProject: String = ""
+  private var pendingDeepLinkRoute: String = ""
   private var pageReady = false
   private var lastInsetTop = 0
   private var lastInsetBottom = 0
@@ -144,6 +152,51 @@ class MainActivity : ComponentActivity(), WebAppBridge.HostCallbacks {
       importUriIntoCurrentProject(uri, pendingImportProject, pendingImportParentPath)
     }
 
+  private val apkSaveLauncher =
+    registerForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.android.package-archive")) { uri: Uri? ->
+      val name = pendingApkSaveName
+      if (uri == null || name.isBlank()) {
+        emitEvent("apkSaveComplete", JSONObject().put("ok", false).put("cancelled", true))
+        return@registerForActivityResult
+      }
+      lifecycleScope.launch(Dispatchers.IO) {
+        val result = apkBuilder.exportBuiltApkToUri(name, uri)
+        emitEvent("apkSaveComplete", result)
+      }
+    }
+
+  private val apkIconImportLauncher =
+    registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+      val proj = pendingApkIconProject
+      if (uri == null || proj.isBlank()) {
+        emitEvent("apkIconPicked", JSONObject().put("ok", false).put("cancelled", true))
+        return@registerForActivityResult
+      }
+      lifecycleScope.launch(Dispatchers.IO) {
+        val res = runCatching {
+          val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            ?: return@runCatching JSONObject().put("ok", false).put("error", "Could not read selected icon image.")
+          val saved = fileOpsManager.importStreamIntoProject(
+            projectName = proj,
+            parentRelPath = "",
+            fileName = "app-icon.png",
+            mimeType = "image/png",
+            input = ByteArrayInputStream(bytes)
+          )
+          saved.put("iconPath", "app-icon.png")
+        }.getOrElse {
+          JSONObject().put("ok", false).put("error", it.message ?: "Icon import failed.")
+        }
+        emitEvent("apkIconPicked", res)
+      }
+    }
+
+  private val notificationPermissionLauncher =
+    registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted: Boolean ->
+      val status = notificationHelper.getStatusJson().put("justRequested", true).put("granted", granted)
+      emitEvent("notificationPermissionResult", status)
+    }
+
   @SuppressLint("SetJavaScriptEnabled")
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -156,6 +209,9 @@ class MainActivity : ComponentActivity(), WebAppBridge.HostCallbacks {
     localServer = LocalPreviewServer(storageManager)
     exportBackupManager = ExportBackupManager(this, storageManager, projectManager)
     searchManager = SearchManager(storageManager)
+    apkBuilder = ApkBuilder(this, storageManager)
+    notificationHelper = NotificationManagerHelper(this, settingsManager)
+    pendingDeepLinkRoute = intent?.getStringExtra(NotificationManagerHelper.EXTRA_ROUTE).orEmpty()
 
     applySystemBars(settingsManager.resolveEffectiveDark())
 
@@ -164,7 +220,7 @@ class MainActivity : ComponentActivity(), WebAppBridge.HostCallbacks {
         ViewGroup.LayoutParams.MATCH_PARENT,
         ViewGroup.LayoutParams.MATCH_PARENT
       )
-      setBackgroundColor(if (settingsManager.resolveEffectiveDark()) Color.parseColor("#121212") else Color.parseColor("#FFFFFF"))
+      setBackgroundColor(if (settingsManager.resolveEffectiveDark()) Color.parseColor("#0A162C") else Color.parseColor("#F4F7FB"))
     }
 
     webView = WebView(this).apply {
@@ -208,6 +264,8 @@ class MainActivity : ComponentActivity(), WebAppBridge.HostCallbacks {
           exportBackupManager,
           searchManager,
           importManager,
+          apkBuilder,
+          notificationHelper,
           this@MainActivity
         ),
         "WABridge"
@@ -250,6 +308,11 @@ class MainActivity : ComponentActivity(), WebAppBridge.HostCallbacks {
           super.onPageFinished(view, url)
           pageReady = true
           pushInsetsToWebView()
+          if (pendingDeepLinkRoute.isNotBlank()) {
+            val route = pendingDeepLinkRoute
+            pendingDeepLinkRoute = ""
+            emitEvent("deepLinkRoute", JSONObject().put("route", route))
+          }
         }
       }
     }
@@ -288,6 +351,19 @@ class MainActivity : ComponentActivity(), WebAppBridge.HostCallbacks {
     )
 
     webView.loadUrl("https://$APP_HOST/index.html")
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    val route = intent.getStringExtra(NotificationManagerHelper.EXTRA_ROUTE).orEmpty()
+    if (route.isNotBlank()) {
+      if (pageReady) {
+        emitEvent("deepLinkRoute", JSONObject().put("route", route))
+      } else {
+        pendingDeepLinkRoute = route
+      }
+    }
   }
 
   override fun onConfigurationChanged(newConfig: Configuration) {
@@ -332,7 +408,7 @@ class MainActivity : ComponentActivity(), WebAppBridge.HostCallbacks {
     controller.isAppearanceLightNavigationBars = !isDark
     if (::rootContainer.isInitialized) {
       rootContainer.setBackgroundColor(
-        if (isDark) Color.parseColor("#121212") else Color.parseColor("#FFFFFF")
+        if (isDark) Color.parseColor("#0A162C") else Color.parseColor("#F4F7FB")
       )
     }
   }
@@ -449,10 +525,102 @@ class MainActivity : ComponentActivity(), WebAppBridge.HostCallbacks {
     }.getOrDefault(false)
   }
 
+  override fun requestApkIconImport(projectName: String) {
+    pendingApkIconProject = projectName
+    runOnUiThread {
+      runCatching {
+        apkIconImportLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+      }.onFailure {
+        emitEvent("apkIconPicked", JSONObject().put("ok", false).put("error", "Image picker is unavailable on this device."))
+      }
+    }
+  }
+
+  override fun requestApkSave(apkFileName: String) {
+    pendingApkSaveName = apkFileName
+    val safeName = if (apkFileName.endsWith(".apk", ignoreCase = true)) apkFileName else "${apkFileName.ifBlank { "app" }}.apk"
+    runOnUiThread {
+      runCatching { apkSaveLauncher.launch(safeName) }
+        .onFailure {
+          emitEvent("apkSaveComplete", JSONObject().put("ok", false).put("error", "No save picker available on this device."))
+        }
+    }
+  }
+
+  override fun installBuiltApk(apkFileName: String): JSONObject {
+    val file = apkBuilder.getBuiltApkFile(apkFileName)
+      ?: return JSONObject().put("ok", false).put("error", "Built APK not found. Please build the APK first.")
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+      runOnUiThread {
+        runCatching {
+          val settingsIntent = Intent(
+            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+            Uri.parse("package:$packageName")
+          ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          startActivity(settingsIntent)
+        }
+      }
+      return JSONObject()
+        .put("ok", false)
+        .put("permissionRequired", true)
+        .put("error", "Please allow 'Install unknown apps' for WA Builder Studio, then tap Install APK again.")
+    }
+    return runCatching {
+      val contentUri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)
+      runOnUiThread {
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+          setDataAndType(contentUri, "application/vnd.android.package-archive")
+          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        startActivity(intent)
+      }
+      JSONObject().put("ok", true).put("apkFileName", file.name)
+    }.getOrElse { err ->
+      JSONObject().put("ok", false).put("error", err.message ?: "Could not launch Android package installer.")
+    }
+  }
+
+  override fun shareBuiltApk(apkFileName: String): JSONObject {
+    val file = apkBuilder.getBuiltApkFile(apkFileName)
+      ?: return JSONObject().put("ok", false).put("error", "Built APK not found. Please build the APK first.")
+    return runCatching {
+      val contentUri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)
+      runOnUiThread {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+          type = "application/vnd.android.package-archive"
+          putExtra(Intent.EXTRA_STREAM, contentUri)
+          putExtra(Intent.EXTRA_SUBJECT, file.name)
+          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivity(Intent.createChooser(intent, "Share APK"))
+      }
+      JSONObject().put("ok", true).put("apkFileName", file.name)
+    }.getOrElse { err ->
+      JSONObject().put("ok", false).put("error", err.message ?: "Could not share APK file.")
+    }
+  }
+
+  override fun requestNotificationPermission() {
+    runOnUiThread {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (notificationHelper.isPermissionGranted()) {
+          emitEvent("notificationPermissionResult", notificationHelper.getStatusJson().put("granted", true))
+        } else {
+          runCatching { notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+            .onFailure {
+              emitEvent("notificationPermissionResult", notificationHelper.getStatusJson().put("ok", false))
+            }
+        }
+      } else {
+        emitEvent("notificationPermissionResult", notificationHelper.getStatusJson().put("granted", notificationHelper.isPermissionGranted()))
+      }
+    }
+  }
+
   override fun openExternalUrl(url: String): Boolean {
     val uri = runCatching { Uri.parse(url.trim()) }.getOrNull() ?: return false
     val allowed = uri.scheme.equals("https", ignoreCase = true) &&
-      uri.host?.lowercase() in setOf("nihad.gt.tc", "www.nihad.gt.tc", "github.com", "docs.github.com", "venter.app", "hopweb.venter.app")
+      uri.host?.lowercase() in setOf("nihad.gt.tc", "www.nihad.gt.tc", "github.com", "docs.github.com")
     if (!allowed) return false
     return runCatching {
       runOnUiThread {

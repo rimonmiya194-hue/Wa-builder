@@ -2,48 +2,55 @@
   const DICT = {
     en: {
       nav_home: 'Home',
-      create_project: 'Create Project',
-      no_projects: 'No projects.',
-      project_list: 'Project List',
-      search: 'Search',
-      settings_panel: 'Settings Panel',
-      website: 'Website',
+      nav_projects: 'Projects',
+      nav_tools: 'Tools',
+      nav_settings: 'Settings',
+      create_project: 'New Project',
+      project_list: 'Projects',
+      search: 'Search projects...',
+      no_projects: 'No projects yet. Create your first website or import a ZIP.',
+      settings_panel: 'Settings',
       import_btn: 'Import',
-      php_ready: 'PHP Server Ready',
-      publish_btn: 'Publish Your Website',
-      how_to_publish: 'How to publish?',
-      recommendations: 'Recommendations',
-      view_more: 'View More'
+      website: 'Project Files'
     },
-    zh: {
-      nav_home: '主页',
-      create_project: '创建项目',
-      no_projects: '暂无项目。',
-      project_list: '项目列表',
-      search: '搜索',
-      settings_panel: '设置面板',
-      website: '网站',
-      import_btn: '导入',
-      php_ready: 'PHP 服务器已就绪',
-      publish_btn: '发布你的网站',
-      how_to_publish: '如何发布？',
-      recommendations: '推荐',
-      view_more: '查看更多'
+    bn: {
+      nav_home: 'হোম',
+      nav_projects: 'প্রজেক্ট',
+      nav_tools: 'টুলস',
+      nav_settings: 'সেটিংস',
+      create_project: 'নতুন প্রজেক্ট',
+      project_list: 'প্রজেক্ট তালিকা',
+      search: 'প্রজেক্ট খুঁজুন...',
+      no_projects: 'এখনো কোনো প্রজেক্ট নেই। প্রথম ওয়েবসাইট তৈরি করুন।',
+      settings_panel: 'সেটিংস',
+      import_btn: 'ইমপোর্ট',
+      website: 'প্রজেক্ট ফাইল'
     },
     es: {
       nav_home: 'Inicio',
-      create_project: 'Crear proyecto',
-      no_projects: 'Sin proyectos.',
-      project_list: 'Lista de proyectos',
-      search: 'Buscar',
-      settings_panel: 'Panel de ajustes',
-      website: 'Sitio web',
+      nav_projects: 'Proyectos',
+      nav_tools: 'Herramientas',
+      nav_settings: 'Ajustes',
+      create_project: 'Nuevo Proyecto',
+      project_list: 'Proyectos',
+      search: 'Buscar proyectos...',
+      no_projects: 'Aún no hay proyectos. Crea tu primer sitio web.',
+      settings_panel: 'Ajustes',
       import_btn: 'Importar',
-      php_ready: 'Servidor PHP listo',
-      publish_btn: 'Publicar sitio web',
-      how_to_publish: '¿Cómo publicar?',
-      recommendations: 'Recomendaciones',
-      view_more: 'Ver más'
+      website: 'Archivos del Proyecto'
+    },
+    zh: {
+      nav_home: '主页',
+      nav_projects: '项目',
+      nav_tools: '工具',
+      nav_settings: '设置',
+      create_project: '新建项目',
+      project_list: '项目列表',
+      search: '搜索项目...',
+      no_projects: '暂无项目，点击创建你的第一个网站。',
+      settings_panel: '设置',
+      import_btn: '导入',
+      website: '项目文件'
     }
   };
 
@@ -59,18 +66,17 @@
 
   function setLanguage(lang) {
     currentLang = resolveLang(lang);
-    applyStatic();
-  }
-
-  function t(key) {
-    return (DICT[currentLang] && DICT[currentLang][key]) || DICT.en[key] || key;
-  }
-
-  function applyStatic() {
     document.querySelectorAll('[data-i18n]').forEach((el) => {
-      el.textContent = t(el.getAttribute('data-i18n'));
+      const key = el.getAttribute('data-i18n');
+      if (key && DICT[currentLang]?.[key]) {
+        el.textContent = DICT[currentLang][key];
+      }
     });
   }
 
-  window.WAI18n = { setLanguage, t, applyStatic, getLang: () => currentLang };
+  function t(key) {
+    return DICT[currentLang]?.[key] || DICT.en[key] || key;
+  }
+
+  window.WAI18n = { setLanguage, t, getLanguage: () => currentLang };
 })();
