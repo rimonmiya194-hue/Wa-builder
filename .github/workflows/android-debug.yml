@@ -61,17 +61,19 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
+          gradle-version: '9.3.1'
           cache-provider: basic
 
-      - name: Verify Gradle wrapper
+      - name: Build Debug APK
         shell: bash
         run: |
-          test -f gradlew || { echo "Missing gradlew in repository root."; exit 1; }
-          test -f gradle/wrapper/gradle-wrapper.jar || { echo "Missing gradle/wrapper/gradle-wrapper.jar in repository."; exit 1; }
-          chmod +x gradlew
-
-      - name: Build Debug APK
-        run: ./gradlew assembleDebug --stacktrace
+          if [ -f gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
+            chmod +x gradlew
+            ./gradlew assembleDebug --stacktrace
+          else
+            echo "Gradle wrapper not found in repo; using Gradle 9.3.1 from setup-gradle."
+            gradle assembleDebug --stacktrace
+          fi
 
       - name: Verify APK output
         shell: bash
