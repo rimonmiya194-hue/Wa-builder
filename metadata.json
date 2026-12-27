@@ -1,0 +1,6 @@
+{
+  "name": "WA Builder Studio",
+  "description": "Offline-first Android web development IDE with CodeMirror 6, SAF storage, localhost live preview, console inspector, developer tools, ZIP export, backups, and static site auditing. Created & Developed by NIHAD AHMED.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https://appassets.wabuilder.local data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data: blob:;">
+  <title>WA Builder Studio</title>
+  <link rel="stylesheet" href="css/main.css">
+  <link rel="stylesheet" href="css/components.css">
+  <link rel="stylesheet" href="css/animations.css">
+  <link rel="stylesheet" href="css/editor.css">
+  <link rel="stylesheet" href="css/developer.css">
+  <link rel="stylesheet" href="css/part3.css">
+</head>
+<body>
+  <!-- Animated Splash Screen -->
+  <div id="splashScreen" class="splash" role="status" aria-label="Loading WA Builder Studio">
+    <div class="splash-ambient" aria-hidden="true"></div>
+    <div class="splash-content">
+      <div class="splash-logo-wrap" id="splashLogo"></div>
+      <h1 class="splash-title">WA Builder <span>Studio</span></h1>
+      <p class="splash-subtitle">Mobile Web Development IDE</p>
+      <div class="splash-loader" aria-hidden="true">
+        <div class="splash-loader-bar"></div>
+      </div>
+    </div>
+    <div class="splash-footer">
+      <span class="splash-tag">Offline-First Studio</span>
+    </div>
+  </div>
+
+  <!-- App Shell -->
+  <div id="appShell" class="app-shell">
+    <main id="viewContainer" class="view-container" aria-live="polite"></main>
+
+    <!-- Bottom Navigation -->
+    <nav id="bottomNav" class="bottom-nav" aria-label="Primary navigation">
+      <div class="bottom-nav-inner">
+        <div id="navIndicator" class="nav-indicator" aria-hidden="true"></div>
+        <button class="nav-item active" data-route="home" type="button" aria-label="Home">
+          <span class="nav-icon" data-icon="home"></span>
+          <span class="nav-label" data-i18n="nav_home">Home</span>
+        </button>
+        <button class="nav-item" data-route="projects" type="button" aria-label="Projects">
+          <span class="nav-icon" data-icon="projects"></span>
+          <span class="nav-label" data-i18n="nav_projects">Projects</span>
+        </button>
+        <button class="nav-item" data-route="tools" type="button" aria-label="Tools">
+          <span class="nav-icon" data-icon="layers"></span>
+          <span class="nav-label">Tools</span>
+        </button>
+        <button class="nav-item" data-route="settings" type="button" aria-label="Settings">
+          <span class="nav-icon" data-icon="settings"></span>
+          <span class="nav-label" data-i18n="nav_settings">Settings</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <!-- Modal & Sheet Layer -->
+  <div id="modalRoot" class="modal-root" aria-hidden="true"></div>
+
+  <!-- Toast Layer -->
+  <div id="toastRoot" class="toast-root" aria-live="polite" aria-atomic="true"></div>
+
+  <script src="vendor/codemirror.bundle.js"></script>
+  <script src="js/icons.js"></script>
+  <script src="js/i18n.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/components.js"></script>
+  <script src="js/navigation.js"></script>
+  <script src="js/projects.js"></script>
+  <script src="js/filemanager.js"></script>
+  <script src="js/devtools.js"></script>
+  <script src="js/preview.js"></script>
+  <script src="js/tools.js"></script>
+  <script src="js/palette.js"></script>
+  <script src="js/editor.js"></script>
+  <script src="js/developer.js"></script>
+  <script src="js/settings.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
