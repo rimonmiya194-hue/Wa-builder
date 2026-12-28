@@ -603,6 +603,46 @@ class WebAppBridge(
         callbacks.emitCallback(requestId, JSONObject().put("ok", true).put("launched", true))
       }
 
+      "listBuiltApks" -> {
+        scope.launch(Dispatchers.IO) {
+          callbacks.emitCallback(requestId, apkBuilder.listBuiltApks())
+        }
+      }
+
+      "deleteBuiltApk" -> {
+        scope.launch(Dispatchers.IO) {
+          callbacks.emitCallback(requestId, apkBuilder.deleteBuiltApk(payload.optString("apkFileName", "")))
+        }
+      }
+
+      "readFileDataUrl" -> {
+        scope.launch(Dispatchers.IO) {
+          val pName = payload.optString("projectName", "")
+          val rel = payload.optString("path", "")
+          val pair = fileOps.readProjectFileBytes(pName, rel)
+          if (pair == null) {
+            callbacks.emitCallback(requestId, JSONObject().put("ok", false).put("error", "File not found."))
+          } else {
+            val (name, bytes) = pair
+            if (bytes.size > 4 * 1024 * 1024) {
+              callbacks.emitCallback(requestId, JSONObject().put("ok", false).put("error", "Image is larger than 4 MB preview limit."))
+            } else {
+              val mime = StorageManager.guessMimeType(name)
+              val b64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+              callbacks.emitCallback(
+                requestId,
+                JSONObject()
+                  .put("ok", true)
+                  .put("name", name)
+                  .put("mime", mime)
+                  .put("sizeBytes", bytes.size)
+                  .put("dataUrl", "data:$mime;base64,$b64")
+              )
+            }
+          }
+        }
+      }
+
       // === Real Android Notifications & FCM Config Check ===
       "getNotificationStatus" -> {
         callbacks.emitCallback(requestId, notifications.getStatusJson())

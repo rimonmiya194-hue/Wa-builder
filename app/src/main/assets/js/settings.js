@@ -187,6 +187,21 @@
             <span class="setting-body"><span class="setting-title">Editor Font Size</span><span class="setting-desc">${Number(s.editorFontSize) || 14}px</span></span>
             <span class="setting-trailing">${svg('chevronRight', 18)}</span>
           </button>
+          <div class="setting-card" style="cursor:default;">
+            <span class="setting-icon">${svg('layout', 19)}</span>
+            <span class="setting-body"><span class="setting-title">Word Wrap</span><span class="setting-desc">Wrap long lines inside the code editor</span></span>
+            <label class="hw-switch"><input id="stWrapSw" type="checkbox" ${s.editorWordWrap !== false ? 'checked' : ''}><span class="hw-switch-track"></span></label>
+          </div>
+          <div class="setting-card" style="cursor:default;">
+            <span class="setting-icon">${svg('list', 19)}</span>
+            <span class="setting-body"><span class="setting-title">Line Numbers</span><span class="setting-desc">Show line gutter beside your code</span></span>
+            <label class="hw-switch"><input id="stLineNumSw" type="checkbox" ${s.editorLineNumbers !== false ? 'checked' : ''}><span class="hw-switch-track"></span></label>
+          </div>
+          <div class="setting-card" style="cursor:default;">
+            <span class="setting-icon">${svg('save', 19)}</span>
+            <span class="setting-body"><span class="setting-title">Auto-Save</span><span class="setting-desc">Automatically save edits after typing</span></span>
+            <label class="hw-switch"><input id="stAutosaveSw" type="checkbox" ${s.editorAutosave !== false ? 'checked' : ''}><span class="hw-switch-track"></span></label>
+          </div>
           <button type="button" class="setting-card" id="stSymbolsBtn">
             <span class="setting-icon">${svg('keyboard', 19)}</span>
             <span class="setting-body"><span class="setting-title">Symbols Bar</span><span class="setting-desc">Customize quick-insert toolbar keys</span></span>
@@ -200,6 +215,16 @@
           <button type="button" class="setting-card" id="stServerBtn">
             <span class="setting-icon">${svg('server', 19)}</span>
             <span class="setting-body"><span class="setting-title">Local Server Port</span><span class="setting-desc">127.0.0.1:${Number(s.previewPreferredPort) || 45267}</span></span>
+            <span class="setting-trailing">${svg('chevronRight', 18)}</span>
+          </button>
+          <button type="button" class="setting-card" id="stApkMgrBtn">
+            <span class="setting-icon">${svg('package', 19)}</span>
+            <span class="setting-body"><span class="setting-title">Built APKs Manager</span><span class="setting-desc">${st.builtApkCount || 0} compiled &amp; signed APK(s)</span></span>
+            <span class="setting-trailing">${svg('chevronRight', 18)}</span>
+          </button>
+          <button type="button" class="setting-card" id="stTemplatesBtn">
+            <span class="setting-icon">${svg('sparkles', 19)}</span>
+            <span class="setting-body"><span class="setting-title">Template Gallery</span><span class="setting-desc">Browse 12 offline starter kits</span></span>
             <span class="setting-trailing">${svg('chevronRight', 18)}</span>
           </button>
           <button type="button" class="setting-card" id="stCacheBtn">
@@ -292,6 +317,17 @@
       });
     });
 
+    const saveToggle = async (key, checked, label) => {
+      const patch = {};
+      patch[key] = checked;
+      const res = await call('updateSettings', patch);
+      if (res.ok && res.settings) window.WAApp.getState().settings = res.settings;
+      else window.WAApp.getState().settings[key] = checked;
+      toast(`${label}: ${checked ? 'On' : 'Off'}`);
+    };
+    container.querySelector('#stWrapSw')?.addEventListener('change', (e) => saveToggle('editorWordWrap', !!e.target.checked, 'Word Wrap'));
+    container.querySelector('#stLineNumSw')?.addEventListener('change', (e) => saveToggle('editorLineNumbers', !!e.target.checked, 'Line Numbers'));
+    container.querySelector('#stAutosaveSw')?.addEventListener('change', (e) => saveToggle('editorAutosave', !!e.target.checked, 'Auto-Save'));
     container.querySelector('#stSymbolsBtn')?.addEventListener('click', () => openSymbolsDialog(() => renderSettings(container)));
     container.querySelector('#stConsoleBtn')?.addEventListener('click', () => {
       radioDialog({
@@ -310,6 +346,8 @@
       });
     });
     container.querySelector('#stServerBtn')?.addEventListener('click', () => openServerConfigDialog(() => renderSettings(container)));
+    container.querySelector('#stApkMgrBtn')?.addEventListener('click', () => window.WANav.navigate('apkmanager'));
+    container.querySelector('#stTemplatesBtn')?.addEventListener('click', () => window.WANav.navigate('templates'));
     container.querySelector('#stCacheBtn')?.addEventListener('click', async () => {
       await call('clearCache');
       toast('WebView cache cleared.');

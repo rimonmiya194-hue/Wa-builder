@@ -1,6 +1,6 @@
 (function () {
   const { svg } = window.WAIcons;
-  const { escapeHtml, formatBytes, toast } = window.WAUI;
+  const { escapeHtml, formatBytes, formatDate, toast, confirmDialog } = window.WAUI;
   const { call, on, haptic } = window.WAStorage;
 
   const SWITCHES = [
@@ -26,6 +26,67 @@
     return /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/.test(String(pkg || '').trim().toLowerCase());
   }
 
+  function renderApkHistoryRows(apks) {
+    if (!apks || apks.length === 0) {
+      return `<div style="font-size:12.5px;color:var(--text-muted);padding:10px 0;text-align:center;">No compiled APKs saved yet. Build one above!</div>`;
+    }
+    return apks.map((a) => `
+      <div class="apk-history-row" data-apk-row="${escapeHtml(a.fileName)}">
+        <span class="hw-proj-icon" style="width:40px;height:40px;border-radius:12px;background:linear-gradient(135deg,#10b981,#047857);flex-shrink:0;">${svg('android', 20)}</span>
+        <div style="flex:1;min-width:0;">
+          <div style="font-size:13px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(a.fileName)}</div>
+          <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">
+            ${formatBytes(a.sizeBytes)} · ${formatDate(a.createdAt)} ${a.signedV2 ? '· <span style="color:var(--success);font-weight:700;">v1+v2</span>' : ''}
+          </div>
+        </div>
+        <div class="apk-history-actions">
+          <button type="button" class="icon-btn" style="width:38px;height:38px;min-width:38px;min-height:38px;color:var(--success);" data-hist-install="${escapeHtml(a.fileName)}" aria-label="Install">${svg('android', 17)}</button>
+          <button type="button" class="icon-btn" style="width:38px;height:38px;min-width:38px;min-height:38px;color:var(--primary);" data-hist-save="${escapeHtml(a.fileName)}" aria-label="Save">${svg('download', 17)}</button>
+          <button type="button" class="icon-btn" style="width:38px;height:38px;min-width:38px;min-height:38px;" data-hist-share="${escapeHtml(a.fileName)}" aria-label="Share">${svg('share', 16)}</button>
+          <button type="button" class="icon-btn" style="width:38px;height:38px;min-width:38px;min-height:38px;color:var(--danger);" data-hist-del="${escapeHtml(a.fileName)}" aria-label="Delete">${svg('trash', 16)}</button>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  function bindApkHistoryActions(root, onDeleted) {
+    root.querySelectorAll('[data-hist-install]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const f = btn.getAttribute('data-hist-install');
+        const r = await call('installBuiltApk', { apkFileName: f });
+        if (!r.ok) toast(r.error || 'Could not launch installer.');
+      });
+    });
+    root.querySelectorAll('[data-hist-save]').forEach((btn) => {
+      btn.addEventListener('click', () => call('saveBuiltApk', { apkFileName: btn.getAttribute('data-hist-save') }));
+    });
+    root.querySelectorAll('[data-hist-share]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const f = btn.getAttribute('data-hist-share');
+        const r = await call('shareBuiltApk', { apkFileName: f });
+        if (!r.ok) toast(r.error || 'Could not share APK.');
+      });
+    });
+    root.querySelectorAll('[data-hist-del]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const f = btn.getAttribute('data-hist-del');
+        confirmDialog({
+          title: 'Delete Built APK?',
+          message: `Remove "${f}" from WA Builder Studio's built APKs folder?`,
+          confirmText: 'Delete',
+          danger: true,
+          onConfirm: async () => {
+            const r = await call('deleteBuiltApk', { apkFileName: f });
+            if (!r.ok) { toast(r.error || 'Could not delete APK.'); return; }
+            toast('APK deleted.');
+            if (window.WAApp?.refreshState) await window.WAApp.refreshState();
+            if (typeof onDeleted === 'function') onDeleted();
+          }
+        });
+      });
+    });
+  }
+
   async function renderApkBuilder(container, params = {}) {
     const allProjects = window.WAApp.getState().projects || [];
     let projectName = params.projectName || allProjects[0]?.name || '';
@@ -33,7 +94,26 @@
     let buildLogs = [];
     let buildPct = 0;
     let hasCustomIcon = false;
+    let iconDataUrl = '';
     let htmlFiles = ['index.html'];
+    let builtApks = [];
+
+    const loadBuiltList = async () => {
+      const r = await call('listBuiltApks');
+      builtApks = r.ok && Array.isArray(r.apks) ? r.apks : [];
+    };
+
+    const loadCustomIconPreview = async (pName) => {
+      iconDataUrl = '';
+      if (!pName || !hasCustomIcon) return;
+      for (const candidate of ['app-icon.png', 'icon.png']) {
+        const res = await call('readFileDataUrl', { projectName: pName, path: candidate });
+        if (res.ok && res.dataUrl) {
+          iconDataUrl = res.dataUrl;
+          return;
+        }
+      }
+    };
 
     const loadProjectCfg = async (pName) => {
       const defaults = {
@@ -64,6 +144,7 @@
         htmlFiles = foundHtml.length ? foundHtml : ['index.html'];
         hasCustomIcon = detRes.files.some((f) => !f.isDirectory && (f.path.toLowerCase() === 'app-icon.png' || f.path.toLowerCase() === 'icon.png'));
       }
+      await loadCustomIconPreview(pName);
       if (cfgRes.ok && cfgRes.config) {
         const c = cfgRes.config;
         return Object.assign({}, defaults, {
@@ -90,6 +171,7 @@
     };
 
     let cfg = await loadProjectCfg(projectName);
+    await loadBuiltList();
 
     const readFormState = () => {
       const next = {
@@ -113,25 +195,31 @@
       container.innerHTML = `
         <header class="top-bar">
           <button class="icon-btn" id="apkBackBtn" type="button" aria-label="Back">${svg('chevronLeft', 22)}</button>
-          <div class="top-bar-title" style="flex:1;">Build Android APK</div>
-          <button class="icon-btn" id="apkSaveCfgBtn" type="button" aria-label="Save Config" title="Save app-config.json">${svg('save', 20)}</button>
+          <div class="top-bar-title" style="flex:1;">APK Builder</div>
+          <button class="icon-btn" id="apkMgrBtn" type="button" aria-label="Built APKs">${svg('package', 19)}</button>
+          <button class="icon-btn" id="apkSaveCfgBtn" type="button" aria-label="Save Config" title="Save app-config.json">${svg('save', 19)}</button>
         </header>
 
-        <div class="info-box">
-          <span class="info-box-icon">${svg('shield', 18)}</span>
-          <span>Builds a <strong>genuine installable Android APK</strong> signed with <strong>v1 JAR + APK Signature Scheme v2</strong> using the embedded WebView wrapper. Completely separate from ZIP export.</span>
-        </div>
+        <section class="pro-hero" style="min-height:142px;padding:16px;">
+          <img class="pro-hero-img" src="img/apk_banner.jpg" alt="">
+          <div class="pro-hero-scrim"></div>
+          <div class="pro-hero-content" style="max-width:88%;">
+            <div class="pro-hero-badge">${svg('shield', 11)}<span>v1 + v2 RSA-2048 Signed</span></div>
+            <div class="pro-hero-title" style="font-size:19px;">Native Android APK Compiler</div>
+            <div class="pro-hero-sub" style="font-size:11.5px;">Real on-device WebView packaging, custom launcher icon, zipalign, and install-ready signing.</div>
+          </div>
+        </section>
 
         ${allProjects.length === 0 ? `
           <div class="empty-state">
-            <div class="empty-icon">${svg('android', 28)}</div>
+            <img class="empty-art" src="img/empty_workspace.jpg" alt="">
             <h3 class="empty-title">No Projects Yet</h3>
             <p class="empty-desc">Create a web project first, then return here to compile it into a signed Android APK.</p>
             <button type="button" class="btn btn-primary" id="apkCreateProjBtn">${svg('plus', 18)}<span>Create Project</span></button>
           </div>
         ` : `
           <div class="apk-card">
-            <div class="apk-card-title">${svg('projects', 15)}<span>Source Project &amp; Icon</span></div>
+            <div class="apk-card-title">${svg('projects', 15)}<span>Source Project &amp; Launcher Icon</span></div>
             <div class="field">
               <label class="field-label" for="apkProjectSel">Web Project</label>
               <select id="apkProjectSel" class="text-input">
@@ -139,12 +227,14 @@
               </select>
             </div>
             <div class="apk-icon-row">
-              <div class="apk-icon-preview">${svg('android', 26)}</div>
+              <div class="apk-icon-preview" id="apkIconBox">
+                ${iconDataUrl ? `<img src="${iconDataUrl}" alt="Custom app icon">` : svg('android', 26)}
+              </div>
               <div style="flex:1;min-width:0;">
                 <div style="font-weight:700;font-size:13.5px;">Launcher Icon</div>
-                <div style="font-size:11.5px;color:var(--text-sub);">${hasCustomIcon ? 'Custom icon found (app-icon.png / icon.png)' : 'Using default WA Builder wrapper icon'}</div>
+                <div style="font-size:11.5px;color:var(--text-sub);">${hasCustomIcon ? 'Custom icon loaded (app-icon.png / icon.png)' : 'Using default WA Builder wrapper icon'}</div>
               </div>
-              <button type="button" class="btn btn-secondary btn-sm" id="apkPickIconBtn">${svg('image', 15)}<span>Pick Icon</span></button>
+              <button type="button" class="btn btn-secondary btn-sm" id="apkPickIconBtn">${svg('image', 15)}<span>Pick</span></button>
             </div>
           </div>
 
@@ -258,18 +348,33 @@
             </div>
           ` : ''}
 
+          <div class="apk-card" style="margin-top:12px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+              <div class="apk-card-title" style="margin:0;">${svg('history', 15)}<span>Built APKs (${builtApks.length})</span></div>
+              <button type="button" class="section-action" id="apkOpenAllMgr" style="font-size:11.5px;">Manage ${svg('chevronRight', 13)}</button>
+            </div>
+            <div id="apkHistoryInline">${renderApkHistoryRows(builtApks.slice(0, 5))}</div>
+          </div>
+
           <div class="hw-notice-banner amber" style="margin-top:12px;">
             <span class="hw-notice-text">
-              APKs are signed with a persistent local self-signed 2048-bit RSA certificate (v1 + v2). Android may ask you to allow <strong>Install unknown apps</strong> for WA Builder Studio on first install. Server-side PHP/MySQL scripts require an external host.
+              APKs are signed with a persistent local self-signed 2048-bit RSA certificate (v1 + v2). Android may ask you to allow <strong>Install unknown apps</strong> on first install. Server-side PHP/MySQL scripts require an external host.
             </span>
           </div>
         `}
       `;
 
       container.querySelector('#apkBackBtn')?.addEventListener('click', () => window.WANav.back());
+      container.querySelector('#apkMgrBtn')?.addEventListener('click', () => window.WANav.navigate('apkmanager'));
+      container.querySelector('#apkOpenAllMgr')?.addEventListener('click', () => window.WANav.navigate('apkmanager'));
       container.querySelector('#apkCreateProjBtn')?.addEventListener('click', () => window.WAApp.openCreateProjectDialog('base'));
 
       if (allProjects.length === 0) return;
+
+      bindApkHistoryActions(container, async () => {
+        await loadBuiltList();
+        paint();
+      });
 
       container.querySelector('#apkProjectSel')?.addEventListener('change', async (e) => {
         projectName = e.target.value;
@@ -317,7 +422,6 @@
           return;
         }
         haptic('medium');
-        // Save config first so user settings persist
         await call('saveAppConfig', { projectName, config: cfg });
 
         isBuilding = true;
@@ -333,6 +437,7 @@
           buildLogs.push(`> SUCCESS: ${result.apkFileName} (${formatBytes(result.sizeBytes)})`);
           haptic('success');
           toast('Signed APK ready to install!');
+          await Promise.all([loadBuiltList(), window.WAApp?.refreshState?.()]);
         } else {
           buildLogs.push(`> ERROR: ${result.error || 'Build failed'}`);
           haptic('heavy');
@@ -371,9 +476,10 @@
       }
     });
 
-    const offIcon = on('apkIconPicked', (ev) => {
+    const offIcon = on('apkIconPicked', async (ev) => {
       if (ev.ok) {
         hasCustomIcon = true;
+        await loadCustomIconPreview(projectName);
         toast('Custom icon saved as app-icon.png.');
         paint();
       } else if (!ev.cancelled && ev.error) {
@@ -395,7 +501,65 @@
     };
   }
 
+  async function renderApkManager(container) {
+    const loadAndPaint = async () => {
+      const r = await call('listBuiltApks');
+      const apks = r.ok && Array.isArray(r.apks) ? r.apks : [];
+      const totalBytes = apks.reduce((acc, a) => acc + (Number(a.sizeBytes) || 0), 0);
+
+      container.innerHTML = `
+        <header class="top-bar">
+          <button class="icon-btn" id="amBackBtn" type="button" aria-label="Back">${svg('chevronLeft', 22)}</button>
+          <div class="top-bar-title" style="flex:1;">Built APKs Manager</div>
+          <button class="icon-btn" id="amNewBtn" type="button" aria-label="Build New">${svg('plus', 20)}</button>
+        </header>
+
+        <div class="pro-metrics" style="grid-template-columns:repeat(3,1fr);">
+          <div class="pro-metric">
+            <div class="pro-metric-val green">${apks.length}</div>
+            <div class="pro-metric-lbl">Signed APKs</div>
+          </div>
+          <div class="pro-metric">
+            <div class="pro-metric-val cyan">${formatBytes(totalBytes)}</div>
+            <div class="pro-metric-lbl">Total Size</div>
+          </div>
+          <div class="pro-metric">
+            <div class="pro-metric-val">v1+v2</div>
+            <div class="pro-metric-lbl">Scheme</div>
+          </div>
+        </div>
+
+        ${apks.length === 0 ? `
+          <div class="empty-state">
+            <img class="empty-art" src="img/apk_banner.jpg" alt="">
+            <h3 class="empty-title">No Built APKs Yet</h3>
+            <p class="empty-desc">Compile any web project into a real signed Android APK right on your device.</p>
+            <button type="button" class="btn btn-primary btn-sm" id="amBuildFirst">${svg('android', 16)}<span>Open APK Builder</span></button>
+          </div>
+        ` : `
+          <div class="apk-card">
+            <div class="apk-card-title">${svg('package', 15)}<span>Compiled Packages</span></div>
+            ${renderApkHistoryRows(apks)}
+          </div>
+        `}
+      `;
+
+      container.querySelector('#amBackBtn')?.addEventListener('click', () => window.WANav.back());
+      container.querySelector('#amNewBtn')?.addEventListener('click', () => window.WANav.navigate('apkbuilder'));
+      container.querySelector('#amBuildFirst')?.addEventListener('click', () => window.WANav.navigate('apkbuilder'));
+      bindApkHistoryActions(container, loadAndPaint);
+    };
+
+    const offSave = on('apkSaveComplete', (ev) => {
+      if (ev.ok) toast(`Saved ${ev.apkFileName} to device!`);
+      else if (!ev.cancelled && ev.error) toast(ev.error);
+    });
+
+    await loadAndPaint();
+    return () => offSave();
+  }
+
   window.WANav.register('apkbuilder', renderApkBuilder);
-  // Keep alias for any old links
   window.WANav.register('appconvert', renderApkBuilder);
+  window.WANav.register('apkmanager', renderApkManager);
 })();

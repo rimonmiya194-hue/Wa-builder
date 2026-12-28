@@ -9,11 +9,12 @@
   let cmHandle = null;
   let rootContainer = null;
   let cursor = { line: 1, col: 1 };
-  let funcMode = false; // false = Symbols Bar, true = Insert | Color | Style | File
+  let funcMode = false;
   let findBarOpen = false;
   let drawerOpen = false;
   let projectFiles = [];
   let suppressChange = false;
+  let autosaveTimer = null;
 
   function getSession(name) {
     if (!sessions.has(name)) sessions.set(name, { tabs: [], activePath: '' });
@@ -25,14 +26,60 @@
     return sess.tabs.find((t) => t.path === sess.activePath) || null;
   }
 
+  function getSettings() {
+    return window.WAApp.getState().settings || {};
+  }
+
   function isDarkMode() {
-    const s = window.WAApp.getState().settings;
+    const s = getSettings();
     return s.theme === 'dark' || (s.theme === 'system' && Boolean(s.effectiveDark));
   }
 
+  function isWordWrap() {
+    return getSettings().editorWordWrap !== false;
+  }
+
+  function isLineNumbers() {
+    return getSettings().editorLineNumbers !== false;
+  }
+
+  function isAutoSave() {
+    return getSettings().editorAutosave !== false;
+  }
+
   function getSymbolTokens() {
-    const raw = (window.WAApp.getState().settings.symbolsBarPreset || DEFAULT_SYMBOLS).trim();
+    const raw = (getSettings().symbolsBarPreset || DEFAULT_SYMBOLS).trim();
     return raw ? raw.split(/\s+/).filter(Boolean) : DEFAULT_SYMBOLS.split(/\s+/);
+  }
+
+  function updateStatusBar() {
+    if (!rootContainer) return;
+    const bar = rootContainer.querySelector('#edStatusBar');
+    if (!bar) return;
+    const tab = currentTab();
+    if (!tab) {
+      bar.innerHTML = `<div class="ed-status-left"><span>No file open</span></div><div class="ed-status-right"><span>UTF-8</span></div>`;
+      return;
+    }
+    const text = tab.content || '';
+    const lineCount = text ? text.split('\n').length : 1;
+    const charCount = text.length;
+    const langLabel = String(tab.language || 'text').replace('javascript', 'js');
+    const saveText = tab.dirty
+      ? (isAutoSave() ? 'Saving…' : 'Unsaved')
+      : (isAutoSave() ? 'Auto-Save' : 'Saved');
+    const saveColor = tab.dirty ? 'var(--warning)' : 'var(--success)';
+    bar.innerHTML = `
+      <div class="ed-status-left">
+        <span class="ed-lang-pill">${escapeHtml(langLabel)}</span>
+        <span>Ln ${cursor.line}, Col ${cursor.col}</span>
+        <span>${lineCount}L · ${charCount}C</span>
+      </div>
+      <div class="ed-status-right">
+        <span>UTF-8</span>
+        <span style="color:${saveColor};font-weight:700;">${saveText}</span>
+      </div>
+    `;
   }
 
   function updateTopAndTabs() {
@@ -40,19 +87,42 @@
     const posEl = rootContainer.querySelector('#edPosLabel');
     if (posEl) posEl.textContent = `${cursor.line}:${cursor.col}`;
     const strip = rootContainer.querySelector('#edTabStrip');
-    if (!strip) return;
-    const sess = getSession(activeProject);
-    strip.innerHTML = sess.tabs.map((t) => `
-      <button type="button" class="hw-tab-chip ${t.path === sess.activePath ? 'active' : ''}" data-tab="${escapeHtml(t.path)}">
-        <span>${escapeHtml(t.name)}${t.dirty ? '*' : ''}</span>
-      </button>
-    `).join('');
-    strip.querySelectorAll('[data-tab]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const p = btn.getAttribute('data-tab');
-        if (p && p !== sess.activePath) switchTab(p);
+    if (strip) {
+      const sess = getSession(activeProject);
+      strip.innerHTML = sess.tabs.map((t) => `
+        <div class="hw-tab-chip ${t.path === sess.activePath ? 'active' : ''}" role="tab" aria-selected="${t.path === sess.activePath}" data-tab="${escapeHtml(t.path)}">
+          ${t.dirty ? `<span class="ed-dirty-dot" title="Unsaved changes"></span>` : ''}
+          <span class="hw-tab-name">${escapeHtml(t.name)}</span>
+          <button type="button" class="hw-tab-close" data-close-tab="${escapeHtml(t.path)}" aria-label="Close ${escapeHtml(t.name)}">${svg('x', 13, 2.2)}</button>
+        </div>
+      `).join('');
+      strip.querySelectorAll('[data-tab]').forEach((chip) => {
+        chip.addEventListener('click', (e) => {
+          if (e.target.closest('[data-close-tab]')) return;
+          const p = chip.getAttribute('data-tab');
+          if (p && p !== sess.activePath) switchTab(p);
+        });
       });
-    });
+      strip.querySelectorAll('[data-close-tab]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const p = btn.getAttribute('data-close-tab');
+          if (p) closeTab(p);
+        });
+      });
+    }
+    updateStatusBar();
+  }
+
+  function scheduleAutosave(tab) {
+    if (!isAutoSave() || !tab) return;
+    if (autosaveTimer) clearTimeout(autosaveTimer);
+    autosaveTimer = setTimeout(() => {
+      autosaveTimer = null;
+      if (tab && tab.dirty && activeProject) {
+        saveTab(tab, true);
+      }
+    }, 1300);
   }
 
   function applyCM() {
@@ -62,7 +132,10 @@
     if (!host) return;
     if (!tab) {
       if (cmHandle) { cmHandle.destroy(); cmHandle = null; }
-      host.innerHTML = `<div style="height:100%;display:flex;align-items:center;justify-content:center;color:var(--text-sub);font-size:14px;">Open a file from the left drawer.</div>`;
+      host.innerHTML = `<div style="height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--text-sub);font-size:13.5px;gap:10px;padding:24px;text-align:center;">
+        <div style="opacity:0.5;">${svg('code', 38)}</div>
+        <div>Open a file from the left drawer to start coding.</div>
+      </div>`;
       updateTopAndTabs();
       return;
     }
@@ -70,11 +143,11 @@
     const opts = {
       language: tab.language || 'text',
       dark: isDarkMode(),
-      fontSize: Number(window.WAApp.getState().settings.editorFontSize) || 14,
+      fontSize: Number(getSettings().editorFontSize) || 14,
       fontFamily: 'system',
       lineHeight: 1.5,
-      lineNumbers: true,
-      wordWrap: true,
+      lineNumbers: isLineNumbers(),
+      wordWrap: isWordWrap(),
       autoCloseBrackets: true,
       autoCloseTags: true,
       autoIndent: true,
@@ -97,12 +170,14 @@
           active.content = text;
           active.dirty = text !== active.savedContent;
           updateTopAndTabs();
+          if (active.dirty) scheduleAutosave(active);
         },
         onCursor: (pos) => {
           if (pos) {
             cursor = { line: Number(pos.line) || 1, col: Number(pos.col) || 1 };
             const posEl = rootContainer?.querySelector('#edPosLabel');
             if (posEl) posEl.textContent = `${cursor.line}:${cursor.col}`;
+            updateStatusBar();
           }
         }
       });
@@ -136,6 +211,7 @@
   }
 
   async function saveAllDirty() {
+    if (autosaveTimer) { clearTimeout(autosaveTimer); autosaveTimer = null; }
     const sess = getSession(activeProject);
     for (const t of sess.tabs) {
       if (t.dirty) await saveTab(t, true);
@@ -206,6 +282,94 @@
     cmHandle.focus();
   }
 
+  function extractOutline(code, language) {
+    const lines = String(code || '').split('\n');
+    const items = [];
+    const lang = String(language || '').toLowerCase();
+
+    lines.forEach((raw, idx) => {
+      const line = idx + 1;
+      const trimmed = raw.trim();
+      if (!trimmed) return;
+
+      if (lang === 'html' || lang === 'xml') {
+        const idMatch = trimmed.match(/<(section|header|main|nav|footer|article|form|div|h[1-6])\b[^>]*\bid=["']([^"']+)["']/i);
+        if (idMatch) {
+          items.push({ kind: 'ID', label: `<${idMatch[1]}#${idMatch[2]}>`, line });
+          return;
+        }
+        const hMatch = trimmed.match(/<(h[1-4])\b[^>]*>([^<]{1,42})/i);
+        if (hMatch) {
+          items.push({ kind: hMatch[1].toUpperCase(), label: hMatch[2].trim(), line });
+          return;
+        }
+        const secMatch = trimmed.match(/^<(header|nav|main|section|footer|form|script|style)\b/i);
+        if (secMatch) {
+          items.push({ kind: 'TAG', label: `<${secMatch[1]}>`, line });
+        }
+      } else if (lang === 'css' || lang === 'scss') {
+        if (/^@media\b/i.test(trimmed)) {
+          items.push({ kind: 'MEDIA', label: trimmed.replace(/\{.*$/, '').trim(), line });
+        } else if (/^@keyframes\b/i.test(trimmed)) {
+          items.push({ kind: 'ANIM', label: trimmed.replace(/\{.*$/, '').trim(), line });
+        } else if (trimmed.endsWith('{') && !trimmed.startsWith('/*') && !trimmed.startsWith('@')) {
+          const sel = trimmed.slice(0, -1).trim();
+          if (sel && sel.length <= 54) items.push({ kind: 'CSS', label: sel, line });
+        }
+      } else if (lang === 'php') {
+        const m = trimmed.match(/^(?:(?:public|private|protected|static|abstract)\s+)*(function|class|interface|trait)\s+([A-Za-z_]\w*)/);
+        if (m) items.push({ kind: m[1].toUpperCase(), label: m[2], line });
+      } else if (lang === 'json') {
+        const m = trimmed.match(/^"([^"]{1,36})"\s*:\s*(\{|\[)/);
+        if (m) items.push({ kind: m[2] === '{' ? 'OBJ' : 'ARR', label: m[1], line });
+      } else {
+        const fn = trimmed.match(/^(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/);
+        const cls = trimmed.match(/^(?:export\s+)?class\s+([A-Za-z_$][\w$]*)/);
+        const arrow = trimmed.match(/^(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>/);
+        const meth = trimmed.match(/^([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*\{$/);
+        if (fn) items.push({ kind: 'FN', label: `${fn[1]}()`, line });
+        else if (cls) items.push({ kind: 'CLS', label: cls[1], line });
+        else if (arrow) items.push({ kind: 'FN', label: `${arrow[1]}()`, line });
+        else if (meth && !/^(if|for|while|switch|catch)$/.test(meth[1])) items.push({ kind: 'MTD', label: `${meth[1]}()`, line });
+      }
+    });
+
+    return items.slice(0, 120);
+  }
+
+  function openOutlineDialog() {
+    const tab = currentTab();
+    if (!tab || !cmHandle) {
+      toast('Open a file first.');
+      return;
+    }
+    const items = extractOutline(cmHandle.getValue(), tab.language);
+    openModal({
+      title: `Outline — ${tab.name}`,
+      variant: 'sheet',
+      bodyHtml: items.length === 0
+        ? `<div class="empty-state" style="padding:22px 10px;"><p class="empty-desc">No symbols or sections detected in this file.</p></div>`
+        : `<div class="hw-menu-list" style="max-height:55vh;overflow-y:auto;">${items.map((it) => `
+            <button type="button" class="hw-menu-item" data-jump-outline="${it.line}">
+              <span class="ed-lang-pill" style="min-width:44px;text-align:center;">${escapeHtml(it.kind)}</span>
+              <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-mono);font-size:12.5px;">${escapeHtml(it.label)}</span>
+              <span style="font-size:11px;color:var(--text-muted);font-family:var(--font-mono);">:${it.line}</span>
+            </button>
+          `).join('')}</div>`,
+      footerHtml: `<button type="button" class="hw-dlg-btn" data-action="close">CLOSE</button>`,
+      onMount(el, h) {
+        el.querySelector('[data-action="close"]')?.addEventListener('click', () => h.close());
+        el.querySelectorAll('[data-jump-outline]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const ln = Number(btn.getAttribute('data-jump-outline')) || 1;
+            h.close();
+            goToLine(ln);
+          });
+        });
+      }
+    });
+  }
+
   function simpleFormat() {
     const tab = currentTab();
     if (!tab || !cmHandle) return;
@@ -219,7 +383,6 @@
     if (window.WADevTools) {
       if (tab.language === 'html') out = window.WADevTools.formatHtml(raw);
       else if (tab.language === 'css') out = window.WADevTools.formatCss(raw);
-      else if (tab.language === 'javascript' || tab.language === 'js') out = window.WADevTools.formatJs(raw);
       else out = window.WADevTools.formatJs(raw);
     }
     cmHandle.setValue(out);
@@ -284,10 +447,48 @@
     cmHandle.focus();
   }
 
+  function wrapSelectionInTag(tag) {
+    if (!cmHandle || !cmHandle.view) return;
+    const view = cmHandle.view;
+    const sel = view.state.selection.main;
+    const selected = view.state.doc.sliceString(sel.from, sel.to);
+    const attrs = tag === 'a' ? ' href="#"' : (tag === 'button' ? ' type="button"' : '');
+    const wrapped = selected
+      ? `<${tag}${attrs}>${selected}</${tag}>`
+      : `<${tag}${attrs}></${tag}>`;
+    view.dispatch({
+      changes: { from: sel.from, to: sel.to, insert: wrapped },
+      selection: { anchor: sel.from + tag.length + attrs.length + 2 }
+    });
+    view.focus();
+  }
+
+  function openWrapTagDialog() {
+    const tags = ['div', 'section', 'button', 'p', 'span', 'a', 'article', 'h1', 'h2', 'header', 'main'];
+    openModal({
+      title: 'Wrap Selection in Tag',
+      bodyHtml: `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;">
+        ${tags.map((t) => `<button type="button" class="btn btn-secondary btn-sm" data-wrap-tag="${t}" style="font-family:var(--font-mono);">&lt;${t}&gt;</button>`).join('')}
+      </div>`,
+      footerHtml: `<button type="button" class="hw-dlg-btn" data-action="close">CLOSE</button>`,
+      onMount(el, h) {
+        el.querySelector('[data-action="close"]')?.addEventListener('click', () => h.close());
+        el.querySelectorAll('[data-wrap-tag]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const tag = btn.getAttribute('data-wrap-tag');
+            h.close();
+            if (tag) wrapSelectionInTag(tag);
+          });
+        });
+      }
+    });
+  }
+
   function openInsertDialog() {
     const snippets = [
-      { label: 'HTML5 Boilerplate', code: '<!doctype html>\n<html>\n<head>\n  <meta charset="UTF-8">\n  <meta name="viewport" content="width=device-width, initial-scale=1">\n  <title>Page</title>\n</head>\n<body>\n  \n</body>\n</html>' },
+      { label: 'HTML5 Boilerplate', code: '<!doctype html>\n<html lang="en">\n<head>\n  <meta charset="UTF-8">\n  <meta name="viewport" content="width=device-width, initial-scale=1">\n  <title>Page</title>\n</head>\n<body>\n  \n</body>\n</html>' },
       { label: '<div> Container', code: '<div class="">\n  \n</div>' },
+      { label: '<section> Block', code: '<section class="">\n  <h2>Heading</h2>\n  <p>Content</p>\n</section>' },
       { label: '<script> Tag', code: '<script src="script.js"></script>' },
       { label: '<link> Stylesheet', code: '<link rel="stylesheet" href="style.css">' },
       { label: '<button> Element', code: '<button type="button" onclick="">Click</button>' },
@@ -295,10 +496,11 @@
       { label: '<img> Image', code: '<img src="" alt="">' },
       { label: 'PHP Echo Block', code: '<?php\n  echo "";\n?>' },
       { label: 'JS Event Listener', code: "document.addEventListener('DOMContentLoaded', () => {\n  \n});" },
-      { label: 'CSS Flexbox Center', code: 'display: flex;\nalign-items: center;\njustify-content: center;' }
+      { label: 'CSS Flexbox Center', code: 'display: flex;\nalign-items: center;\njustify-content: center;' },
+      { label: 'CSS Glass Card', code: 'background: rgba(255,255,255,0.08);\nbackdrop-filter: blur(12px);\nborder: 1px solid rgba(255,255,255,0.16);\nborder-radius: 16px;' }
     ];
     openModal({
-      title: 'Insert',
+      title: 'Insert Snippet',
       bodyHtml: `<div class="hw-menu-list">${snippets.map((s, i) => `<button type="button" class="hw-menu-item" data-snip="${i}"><span>${escapeHtml(s.label)}</span></button>`).join('')}</div>`,
       footerHtml: `<button type="button" class="hw-dlg-btn" data-action="close">CLOSE</button>`,
       onMount(el, h) {
@@ -316,12 +518,12 @@
 
   function openColorDialog() {
     openModal({
-      title: 'Color',
+      title: 'Color Picker',
       bodyHtml: `
         <div style="display:flex;align-items:center;gap:14px;margin-bottom:14px;">
-          <input id="edColPick" type="color" value="#007BFF" style="width:64px;height:48px;border:none;background:none;cursor:pointer;">
+          <input id="edColPick" type="color" value="#00D1FF" style="width:64px;height:48px;border:none;background:none;cursor:pointer;">
           <div style="flex:1;">
-            <input id="edColHex" class="hw-input" type="text" value="#007BFF">
+            <input id="edColHex" class="hw-input" type="text" value="#00D1FF" style="font-family:var(--font-mono);">
           </div>
         </div>
       `,
@@ -336,7 +538,7 @@
         hex?.addEventListener('input', () => { if (/^#[0-9a-fA-F]{6}$/.test(hex.value) && pick) pick.value = hex.value; });
         el.querySelector('[data-action="cancel"]')?.addEventListener('click', () => h.close());
         el.querySelector('[data-action="insert"]')?.addEventListener('click', () => {
-          const val = (hex?.value || '#007BFF').trim();
+          const val = (hex?.value || '#00D1FF').trim();
           h.close();
           insertText(val);
         });
@@ -346,12 +548,13 @@
 
   function openStyleDialog() {
     const props = [
-      'color: #000000;', 'background-color: #FFFFFF;', 'font-size: 16px;',
-      'font-weight: bold;', 'margin: 0;', 'padding: 16px;',
-      'border-radius: 8px;', 'border: 1px solid #E0E0E0;', 'width: 100%;', 'text-align: center;'
+      'color: #FFFFFF;', 'background-color: #0D162A;', 'font-size: 16px;',
+      'font-weight: 700;', 'margin: 0;', 'padding: 16px;',
+      'border-radius: 12px;', 'border: 1px solid rgba(255,255,255,0.14);',
+      'display: grid; gap: 12px;', 'width: 100%;', 'text-align: center;'
     ];
     openModal({
-      title: 'Style',
+      title: 'Insert CSS Property',
       bodyHtml: `<div class="hw-menu-list">${props.map((p, i) => `<button type="button" class="hw-menu-item" data-css="${i}"><code>${escapeHtml(p)}</code></button>`).join('')}</div>`,
       footerHtml: `<button type="button" class="hw-dlg-btn" data-action="close">CLOSE</button>`,
       onMount(el, h) {
@@ -371,7 +574,7 @@
     const res = await call('getProjectDetails', { name: activeProject });
     const files = (res.ok && Array.isArray(res.files) ? res.files : []).filter((f) => !f.isDirectory);
     openModal({
-      title: 'Choose File',
+      title: 'Insert File Path',
       bodyHtml: `<div class="hw-menu-list">${files.map((f) => `
         <button type="button" class="hw-menu-item" data-pick-path="${escapeHtml(f.path)}">
           ${fileTypeIcon(f.name, false, 20)}
@@ -400,6 +603,7 @@
         <button type="button" class="hw-func-btn" id="edFuncToggle">Func</button>
         <div class="hw-func-items">
           <button type="button" class="hw-func-tool" id="edToolInsert">Insert</button>
+          <button type="button" class="hw-func-tool" id="edToolWrap">Wrap</button>
           <button type="button" class="hw-func-tool" id="edToolColor">Color</button>
           <button type="button" class="hw-func-tool" id="edToolStyle">Style</button>
           <button type="button" class="hw-func-tool" id="edToolFile">File</button>
@@ -407,6 +611,7 @@
         <button type="button" class="hw-run-btn" id="edRunBtn" aria-label="Preview">${svg('play', 20)}</button>
       `;
       bar.querySelector('#edToolInsert')?.addEventListener('click', openInsertDialog);
+      bar.querySelector('#edToolWrap')?.addEventListener('click', openWrapTagDialog);
       bar.querySelector('#edToolColor')?.addEventListener('click', openColorDialog);
       bar.querySelector('#edToolStyle')?.addEventListener('click', openStyleDialog);
       bar.querySelector('#edToolFile')?.addEventListener('click', openChooseFileDialog);
@@ -487,7 +692,7 @@
         <div class="hw-find-row">
           <input id="edFindInput" type="text" placeholder="Find Text">
           <button type="button" class="hw-find-btn" id="edFindNext">NEXT</button>
-          <button type="button" class="hw-icon-btn" id="edFindClose" style="width:36px;height:36px;" aria-label="Close">${svg('x', 18)}</button>
+          <button type="button" class="hw-icon-btn" id="edFindClose" style="width:40px;height:40px;min-width:40px;min-height:40px;" aria-label="Close">${svg('x', 18)}</button>
         </div>
         <div class="hw-find-row">
           <input id="edReplaceInput" type="text" placeholder="Replace Text">
@@ -507,11 +712,41 @@
     });
   }
 
+  async function toggleSetting(key, nextVal, label) {
+    const patch = {};
+    patch[key] = nextVal;
+    const res = await call('updateSettings', patch);
+    if (res.ok && res.settings) {
+      window.WAApp.getState().settings = res.settings;
+    } else {
+      window.WAApp.getState().settings[key] = nextVal;
+    }
+    if (cmHandle && (key === 'editorWordWrap' || key === 'editorLineNumbers')) {
+      const tab = currentTab();
+      cmHandle.applyOptions({
+        language: tab?.language || 'text',
+        dark: isDarkMode(),
+        fontSize: Number(getSettings().editorFontSize) || 14,
+        fontFamily: 'system',
+        lineHeight: 1.5,
+        lineNumbers: isLineNumbers(),
+        wordWrap: isWordWrap(),
+        autoCloseBrackets: true,
+        autoCloseTags: true,
+        autoIndent: true,
+        syntaxHighlighting: true,
+        tabSize: 2
+      });
+    }
+    updateStatusBar();
+    toast(`${label}: ${nextVal ? 'On' : 'Off'}`);
+  }
+
   function openOverflowMenu(anchorEl) {
-    // EXACT 7 items matching HopWeb 2.7.6 video 04:59
     showPopupMenu(anchorEl, [
       { label: 'Format Code', onClick: simpleFormat },
       { label: 'Validate Syntax', onClick: validateCurrentTab },
+      { label: 'Code Outline', onClick: openOutlineDialog },
       {
         label: 'Jump To Line',
         onClick: () => {
@@ -530,28 +765,19 @@
           });
         }
       },
+      { label: 'Find & Replace', onClick: () => { findBarOpen = true; renderFindBar(); } },
+      { label: `Word Wrap: ${isWordWrap() ? 'On' : 'Off'}`, onClick: () => toggleSetting('editorWordWrap', !isWordWrap(), 'Word Wrap') },
+      { label: `Line Numbers: ${isLineNumbers() ? 'On' : 'Off'}`, onClick: () => toggleSetting('editorLineNumbers', !isLineNumbers(), 'Line Numbers') },
+      { label: `Auto-Save: ${isAutoSave() ? 'On' : 'Off'}`, onClick: () => toggleSetting('editorAutosave', !isAutoSave(), 'Auto-Save') },
+      { label: 'Open Terminal', onClick: async () => { await saveAllDirty(); window.WANav.navigate('terminal', { projectName: activeProject }); } },
       {
-        label: 'Find & Replace',
-        onClick: () => { findBarOpen = true; renderFindBar(); }
-      },
-      {
-        label: 'Document',
+        label: 'Offline Docs',
         onClick: () => {
-          openModal({
-            title: 'Document',
-            bodyHtml: `
-              <div style="font-size:13.5px;line-height:1.6;color:var(--text-sub);">
-                <p><strong>HTML5:</strong> <code>&lt;section&gt;</code>, <code>&lt;article&gt;</code>, <code>&lt;nav&gt;</code>, <code>&lt;main&gt;</code></p>
-                <p style="margin-top:8px;"><strong>CSS Layout:</strong> <code>display: flex;</code>, <code>display: grid;</code>, <code>gap: 12px;</code></p>
-                <p style="margin-top:8px;"><strong>JS DOM:</strong> <code>document.querySelector()</code>, <code>addEventListener()</code>, <code>fetch()</code></p>
-              </div>
-            `,
-            footerHtml: `<button type="button" class="hw-dlg-btn" data-action="close">OK</button>`,
-            onMount(el, h) { el.querySelector('[data-action="close"]')?.addEventListener('click', () => h.close()); }
-          });
+          if (window.WADevToolsPro?.openDocsModal) window.WADevToolsPro.openDocsModal();
+          else toast('Docs loading...');
         }
       },
-      { label: 'Close', onClick: () => { const t = currentTab(); if (t) closeTab(t.path); } },
+      { label: 'Close Tab', onClick: () => { const t = currentTab(); if (t) closeTab(t.path); } },
       {
         label: 'Close Others',
         onClick: () => {
@@ -588,17 +814,18 @@
       <div class="hw-editor-screen">
         <div class="hw-editor-topbar">
           <div class="hw-editor-brand">
-            <button type="button" class="hw-icon-btn" id="edBackBtn" aria-label="Back" style="width:38px;height:38px;min-width:38px;min-height:38px;">${svg('chevronLeft', 21)}</button>
+            <button type="button" class="hw-icon-btn" id="edBackBtn" aria-label="Back" style="width:40px;height:40px;min-width:40px;min-height:40px;">${svg('chevronLeft', 21)}</button>
             <div style="min-width:0;">
               <div class="hw-editor-title">${escapeHtml(activeProject)}</div>
               <div class="hw-editor-pos" id="edPosLabel">1:1</div>
             </div>
           </div>
           <div class="hw-editor-actions">
-            <button type="button" class="hw-icon-btn" id="edUndoBtn" aria-label="Undo" style="width:40px;height:40px;min-width:40px;min-height:40px;">${svg('undo', 19)}</button>
-            <button type="button" class="hw-icon-btn" id="edRedoBtn" aria-label="Redo" style="width:40px;height:40px;min-width:40px;min-height:40px;">${svg('redo', 19)}</button>
-            <button type="button" class="hw-icon-btn" id="edSaveBtn" aria-label="Save" style="width:40px;height:40px;min-width:40px;min-height:40px;color:var(--primary);">${svg('save', 19)}</button>
-            <button type="button" class="hw-icon-btn" id="edMoreBtn" aria-label="More" style="width:40px;height:40px;min-width:40px;min-height:40px;">${svg('more', 19)}</button>
+            <button type="button" class="hw-icon-btn" id="edOutlineBtn" aria-label="Code Outline" style="width:38px;height:38px;min-width:38px;min-height:38px;">${svg('outline', 18)}</button>
+            <button type="button" class="hw-icon-btn" id="edUndoBtn" aria-label="Undo" style="width:38px;height:38px;min-width:38px;min-height:38px;">${svg('undo', 18)}</button>
+            <button type="button" class="hw-icon-btn" id="edRedoBtn" aria-label="Redo" style="width:38px;height:38px;min-width:38px;min-height:38px;">${svg('redo', 18)}</button>
+            <button type="button" class="hw-icon-btn" id="edSaveBtn" aria-label="Save" style="width:38px;height:38px;min-width:38px;min-height:38px;color:var(--primary);">${svg('save', 18)}</button>
+            <button type="button" class="hw-icon-btn" id="edMoreBtn" aria-label="More" style="width:38px;height:38px;min-width:38px;min-height:38px;">${svg('more', 18)}</button>
           </div>
         </div>
         <div class="hw-tab-strip" id="edTabStrip"></div>
@@ -607,11 +834,13 @@
           <div class="hw-cm-host" id="edCmHost"></div>
         </div>
         <div id="edFindSlot"></div>
+        <div class="ed-status-bar" id="edStatusBar"></div>
         <div class="hw-editor-bottom" id="edBottomBar"></div>
       </div>
     `;
 
     container.querySelector('#edBackBtn')?.addEventListener('click', () => window.WANav.back());
+    container.querySelector('#edOutlineBtn')?.addEventListener('click', openOutlineDialog);
     container.querySelector('#edUndoBtn')?.addEventListener('click', () => cmHandle && cmHandle.undo());
     container.querySelector('#edRedoBtn')?.addEventListener('click', () => cmHandle && cmHandle.redo());
     container.querySelector('#edSaveBtn')?.addEventListener('click', () => {
@@ -640,6 +869,7 @@
     }
 
     return () => {
+      if (autosaveTimer) { clearTimeout(autosaveTimer); autosaveTimer = null; }
       if (cmHandle) {
         const t = currentTab();
         if (t) t.content = cmHandle.getValue();

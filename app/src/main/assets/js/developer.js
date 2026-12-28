@@ -3,7 +3,6 @@
   const { call, haptic } = window.WAStorage;
   const { toast } = window.WAUI;
 
-  const NAME_LETTERS = ['ɴ', ' ', 'ɪ', ' ', 'ʜ', ' ', 'ꫝ', ' ', 'ᴅ', ' ', '֟፝'];
   const SKILLS = [
     'Full Stack', 'Web Development', 'Android App', 'PHP & MySQL', 'JavaScript',
     'UI/UX Design', 'HTML5 & CSS3', 'REST APIs', 'CodeMirror', 'Offline IDE'
@@ -49,10 +48,6 @@
   }
 
   function renderDeveloperScreen(container) {
-    const nameHtml = NAME_LETTERS.map((ch) =>
-      ch === ' ' ? `<span style="width:4px;display:inline-block;"></span>` : `<span class="bounce-ch">${ch}</span>`
-    ).join('');
-
     const skillsHtml = [...SKILLS, ...SKILLS]
       .map((s) => `<span class="dev-skill-tag">${s}</span>`)
       .join('');
@@ -75,7 +70,7 @@
           </div>
 
           <div class="dev-name-container">
-            <h1 class="dev-name">${nameHtml}</h1>
+            <h1 class="dev-name-clean">NIHAD AHMED</h1>
             <span class="dev-verified-badge" aria-label="Verified developer">${svg('verified', 21)}</span>
           </div>
 
@@ -94,7 +89,7 @@
             <div class="dev-stat-box">
               <div class="dev-stat-num">170+</div>
               <div class="dev-stat-label">Happy customer</div>
-              <div class="dev-stat-sub">ꫝlhamdulillah</div>
+              <div class="dev-stat-sub">Alhamdulillah</div>
             </div>
           </div>
 

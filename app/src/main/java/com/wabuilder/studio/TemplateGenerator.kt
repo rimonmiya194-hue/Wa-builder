@@ -16,40 +16,82 @@ object TemplateGenerator {
   val templates = listOf(
     TemplateSpec(
       id = "base",
-      label = "Base Template",
-      shortDescription = "Clean HTML5 website template with index.html and style/script placeholders.",
+      label = "Landing Page",
+      shortDescription = "Clean HTML5 website template with index.html, CSS, and JavaScript.",
+      offlineReady = true
+    ),
+    TemplateSpec(
+      id = "portfolio",
+      label = "Portfolio Pro",
+      shortDescription = "Modern developer portfolio with dark/light theme toggle, work grid, skills, and contact form.",
+      offlineReady = true
+    ),
+    TemplateSpec(
+      id = "dashboard",
+      label = "Analytics Dashboard",
+      shortDescription = "SaaS KPI dashboard with interactive Canvas trend chart, date ranges, and activity table.",
+      offlineReady = true
+    ),
+    TemplateSpec(
+      id = "ecommerce",
+      label = "Store & Cart",
+      shortDescription = "Mobile storefront with category filters, product grid, and live slide-out shopping cart.",
+      offlineReady = true
+    ),
+    TemplateSpec(
+      id = "calculator",
+      label = "Calculator App",
+      shortDescription = "Sleek dark calculator web app ready to package directly as a signed Android APK.",
+      offlineReady = true
+    ),
+    TemplateSpec(
+      id = "todo",
+      label = "Task Manager",
+      shortDescription = "Offline-first todo & task app backed by LocalStorage with status filters.",
+      offlineReady = true
+    ),
+    TemplateSpec(
+      id = "game",
+      label = "Snake Pro Game",
+      shortDescription = "60fps HTML5 Canvas arcade game with touch D-pad controls and persistent high score.",
+      offlineReady = true
+    ),
+    TemplateSpec(
+      id = "linkbio",
+      label = "Link-in-Bio",
+      shortDescription = "Glassmorphic creator bio & social hub page with native share support.",
       offlineReady = true
     ),
     TemplateSpec(
       id = "php",
-      label = "PHP Template",
-      shortDescription = "PHP website starter with index.php, CSS, and JS files (static preview only without native PHP binary).",
+      label = "PHP Starter",
+      shortDescription = "PHP website starter with index.php, CSS, and JS (requires external host for PHP runtime).",
       offlineReady = true
     ),
     TemplateSpec(
       id = "bootstrap",
-      label = "Bootstrap",
+      label = "Bootstrap Grid",
       shortDescription = "Structured layout prepared for Bootstrap 5 styling and components.",
       offlineReady = false,
       requiresDepsNote = "Framework bundle (Bootstrap CSS/JS) is not bundled offline. Add local files to assets/ or connect a CDN later."
     ),
     TemplateSpec(
       id = "material",
-      label = "MDUI",
+      label = "MDUI Cards",
       shortDescription = "Material Design UI token architecture and card layout structure.",
       offlineReady = false,
       requiresDepsNote = "Full MDUI library package must be added locally or via CDN later. Base CSS tokens are included offline."
     ),
     TemplateSpec(
       id = "vue",
-      label = "Vue3",
+      label = "Vue3 App",
       shortDescription = "Organized Vue 3 application structure with component entry files.",
       offlineReady = false,
       requiresDepsNote = "Vue 3 runtime/tooling dependencies are not pre-installed offline. Install via npm/CDN before running Vue syntax."
     ),
     TemplateSpec(
       id = "threejs",
-      label = "Three.js",
+      label = "Three.js 3D",
       shortDescription = "3D canvas starter structure prepared for Three.js scenes.",
       offlineReady = false,
       requiresDepsNote = "Three.js module package is not bundled offline. Install Three.js locally or reference a CDN when online."
@@ -84,6 +126,8 @@ object TemplateGenerator {
     )
 
     val ok = when (spec.id) {
+      "portfolio", "dashboard", "ecommerce", "calculator", "todo", "game", "linkbio" ->
+        ExtraTemplates.writeTemplate(spec.id, storage, treeUri, projectDocId, safeTitle)
       "base" -> writeBaseTemplate(storage, treeUri, projectDocId, safeTitle)
       "php" -> writePhpTemplate(storage, treeUri, projectDocId, safeTitle)
       "blank" -> writeBlankTemplate(storage, treeUri, projectDocId, safeTitle)

@@ -5,12 +5,14 @@
 
   let keyword = '';
   let sortMode = 'recent';
+  let viewMode = 'list'; // 'list' | 'grid'
 
   function openProjectMenu(project, anchorEl, rerender) {
     showPopupMenu(anchorEl, [
       { label: 'Open Workspace', onClick: () => window.WANav.navigate('workspace', { projectName: project.name }) },
       { label: 'Live Preview', onClick: () => window.WANav.navigate('preview', { projectName: project.name, entryPath: 'index.html' }) },
       { label: 'Build Signed APK', onClick: () => window.WANav.navigate('apkbuilder', { projectName: project.name }) },
+      { label: 'Open Terminal', onClick: () => window.WANav.navigate('terminal', { projectName: project.name }) },
       { label: 'Export ZIP', onClick: () => window.WATools.openExportZipModal(project.name) },
       {
         label: 'Duplicate',
@@ -83,7 +85,10 @@
             <p class="page-subtitle">${all.length} saved in WA Builder Project</p>
           </div>
         </div>
-        <button class="btn btn-primary btn-sm" id="plNewBtn" type="button" data-testid="projects_new_button">${svg('plus', 16)}<span>New</span></button>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <button class="icon-btn" id="plViewToggle" type="button" aria-label="Toggle View">${svg(viewMode === 'list' ? 'grid' : 'list', 19)}</button>
+          <button class="btn btn-primary btn-sm" id="plNewBtn" type="button" data-testid="projects_new_button">${svg('plus', 16)}<span>New</span></button>
+        </div>
       </header>
 
       <div class="search-box">
@@ -94,20 +99,24 @@
 
       <div class="chip-group" style="margin-bottom:12px;">
         <button type="button" class="chip ${sortMode === 'recent' ? 'active' : ''}" data-sort="recent">Recent</button>
-        <button type="button" class="chip ${sortMode === 'name' ? 'active' : ''}" data-sort="name">Name A–Z</button>
-        <button type="button" class="chip ${sortMode === 'template' ? 'active' : ''}" data-sort="template">Template</button>
-        <button type="button" class="chip" id="plImportChip">${svg('upload', 14)}<span>Import</span></button>
+        <button type="button" class="chip ${sortMode === 'name' ? 'active' : ''}" data-sort="name">A–Z</button>
+        <button type="button" class="chip ${sortMode === 'template' ? 'active' : ''}" data-sort="template">Kit</button>
+        <button type="button" class="chip" id="plTplChip">${svg('sparkles', 13)}<span>Templates</span></button>
+        <button type="button" class="chip" id="plImportChip">${svg('upload', 13)}<span>Import</span></button>
       </div>
 
       ${filtered.length === 0 ? `
         <div class="empty-state">
-          <div class="empty-icon">${svg('projects', 26)}</div>
+          <img class="empty-art" src="img/empty_workspace.jpg" alt="">
           <h3 class="empty-title">${keyword ? 'No matching projects' : 'No projects yet'}</h3>
-          <p class="empty-desc">${keyword ? 'Try a different keyword.' : 'Create a new web project or import an existing ZIP archive.'}</p>
-          <button type="button" class="btn btn-primary" id="plEmptyCreate">${svg('plus', 17)}<span>New Project</span></button>
+          <p class="empty-desc">${keyword ? 'Try a different keyword.' : 'Start with a blank site, choose from 12 offline templates, or import a ZIP.'}</p>
+          <div style="display:flex;gap:8px;justify-content:center;">
+            <button type="button" class="btn btn-primary btn-sm" id="plEmptyCreate">${svg('plus', 16)}<span>New Project</span></button>
+            <button type="button" class="btn btn-secondary btn-sm" id="plEmptyTpl">${svg('sparkles', 15)}<span>Templates</span></button>
+          </div>
         </div>
       ` : `
-        <div class="proj-card-list">
+        <div class="${viewMode === 'grid' ? 'proj-card-grid' : 'proj-card-list'}">
           ${filtered.map((p) => {
             const meta = getProjectIconMeta(p.icon);
             return `
@@ -118,16 +127,16 @@
                     <div class="proj-card-name">${escapeHtml(p.name)}</div>
                     <div class="proj-card-meta">
                       <span class="badge primary">${escapeHtml((p.template || 'base').toUpperCase())}</span>
-                      <span>${formatDate(p.updatedAt)}</span>
+                      ${viewMode === 'list' ? `<span>${formatDate(p.updatedAt)}</span>` : ''}
                     </div>
                   </div>
-                  <button type="button" class="icon-btn" data-proj-more="${escapeHtml(p.name)}" aria-label="More options">${svg('more', 19)}</button>
+                  <button type="button" class="icon-btn" data-proj-more="${escapeHtml(p.name)}" aria-label="More options" style="width:36px;height:36px;min-width:36px;min-height:36px;">${svg('more', 18)}</button>
                 </div>
                 <div class="proj-card-actions">
                   <button type="button" class="btn btn-secondary btn-sm" data-p-open="${escapeHtml(p.name)}">${svg('code', 14)}<span>Files</span></button>
                   <button type="button" class="btn btn-secondary btn-sm" data-p-pv="${escapeHtml(p.name)}">${svg('play', 13)}<span>Run</span></button>
                   <button type="button" class="btn btn-secondary btn-sm" data-p-apk="${escapeHtml(p.name)}" style="color:var(--primary);">${svg('android', 14)}<span>APK</span></button>
-                  <button type="button" class="btn btn-secondary btn-sm" data-p-zip="${escapeHtml(p.name)}">${svg('download', 14)}<span>ZIP</span></button>
+                  ${viewMode === 'list' ? `<button type="button" class="btn btn-secondary btn-sm" data-p-zip="${escapeHtml(p.name)}">${svg('download', 14)}<span>ZIP</span></button>` : ''}
                 </div>
               </div>
             `;
@@ -136,8 +145,15 @@
       `}
     `;
 
+    container.querySelector('#plViewToggle')?.addEventListener('click', () => {
+      haptic('light');
+      viewMode = viewMode === 'list' ? 'grid' : 'list';
+      renderProjectList(container);
+    });
     container.querySelector('#plNewBtn')?.addEventListener('click', () => window.WAApp.openCreateProjectDialog('base'));
     container.querySelector('#plEmptyCreate')?.addEventListener('click', () => window.WAApp.openCreateProjectDialog('base'));
+    container.querySelector('#plEmptyTpl')?.addEventListener('click', () => window.WANav.navigate('templates'));
+    container.querySelector('#plTplChip')?.addEventListener('click', () => window.WANav.navigate('templates'));
     container.querySelector('#plImportChip')?.addEventListener('click', () => window.WAApp.openImportTypeDialog());
 
     const sInput = container.querySelector('#plSearchInput');
@@ -147,16 +163,9 @@
       const next = container.querySelector('#plSearchInput');
       if (next) { next.focus(); next.setSelectionRange(keyword.length, keyword.length); }
     });
-    container.querySelector('#plClearSearch')?.addEventListener('click', () => {
-      keyword = '';
-      renderProjectList(container);
-    });
+    container.querySelector('#plClearSearch')?.addEventListener('click', () => { keyword = ''; renderProjectList(container); });
     container.querySelectorAll('[data-sort]').forEach((chip) => {
-      chip.addEventListener('click', () => {
-        haptic('light');
-        sortMode = chip.getAttribute('data-sort');
-        renderProjectList(container);
-      });
+      chip.addEventListener('click', () => { haptic('light'); sortMode = chip.getAttribute('data-sort'); renderProjectList(container); });
     });
 
     container.querySelectorAll('[data-proj-row]').forEach((row) => {

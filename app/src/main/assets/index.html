@@ -6,15 +6,17 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self' https://appassets.wabuilder.local data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data: blob:;">
   <title>WA Builder Studio</title>
   <link rel="stylesheet" href="css/studio.css">
+  <link rel="stylesheet" href="css/pro.css">
 </head>
 <body>
-  <!-- Premium Launch Splash -->
+  <!-- Flagship Launch Splash -->
   <div id="splashScreen" class="wa-splash" role="status" aria-label="Loading WA Builder Studio">
     <div class="wa-splash-glow"></div>
     <div class="wa-splash-center">
       <div id="splashLogo" class="wa-splash-logo"></div>
       <div class="wa-splash-title">WA Builder Studio</div>
-      <div class="wa-splash-sub">Mobile Web IDE &amp; APK Builder</div>
+      <div class="wa-splash-sub">Pro Mobile Web IDE &bull; Signed APK Compiler</div>
+      <div class="wa-splash-bar"><span></span></div>
     </div>
     <div class="wa-splash-footer">
       <span class="wa-splash-credit-label">Created &amp; Developed by</span>
@@ -26,7 +28,7 @@
   <div id="appShell" class="wa-shell">
     <main id="viewContainer" class="wa-view" aria-live="polite"></main>
 
-    <!-- Bottom Navigation (4 Primary Tabs) -->
+    <!-- Floating Glass Bottom Navigation Dock -->
     <nav id="bottomNav" class="wa-bottom-nav" aria-label="Primary navigation">
       <button class="wa-nav-item active" data-route="home" type="button" aria-label="Home">
         <span class="wa-nav-pill"><span class="wa-nav-icon" data-nav-icon="home"></span></span>
@@ -60,6 +62,8 @@
   <script src="js/components.js"></script>
   <script src="js/navigation.js"></script>
   <script src="js/devtools.js"></script>
+  <script src="js/devtools_pro.js"></script>
+  <script src="js/templates.js"></script>
   <script src="js/developer.js"></script>
   <script src="js/projects.js"></script>
   <script src="js/filemanager.js"></script>

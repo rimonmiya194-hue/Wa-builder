@@ -55,6 +55,40 @@ class ApkBuilder(
     return if (f.exists() && f.isFile && f.length() > 0L) f else null
   }
 
+  fun listBuiltApks(): JSONObject {
+    return runCatching {
+      val items = builtDir.listFiles()
+        ?.filter { it.isFile && it.name.endsWith(".apk", ignoreCase = true) && it.length() > 0L }
+        ?.sortedByDescending { it.lastModified() }
+        ?: emptyList()
+      val arr = JSONArray()
+      for (f in items) {
+        val hasV2 = runCatching { ApkSigner.containsV2SigBlock(f.readBytes()) }.getOrDefault(false)
+        arr.put(
+          JSONObject().apply {
+            put("fileName", f.name)
+            put("sizeBytes", f.length())
+            put("createdAt", f.lastModified())
+            put("signedV2", hasV2)
+          }
+        )
+      }
+      JSONObject().put("ok", true).put("apks", arr)
+    }.getOrElse { err ->
+      JSONObject().put("ok", false).put("error", err.message ?: "Failed to list built APKs.")
+    }
+  }
+
+  fun deleteBuiltApk(apkFileName: String): JSONObject {
+    val f = getBuiltApkFile(apkFileName)
+      ?: return JSONObject().put("ok", false).put("error", "APK file not found.")
+    return if (f.delete()) {
+      JSONObject().put("ok", true).put("fileName", f.name)
+    } else {
+      JSONObject().put("ok", false).put("error", "Could not delete APK file.")
+    }
+  }
+
   fun buildApk(
     opts: BuildOptions,
     onProgress: (percent: Int, message: String) -> Unit

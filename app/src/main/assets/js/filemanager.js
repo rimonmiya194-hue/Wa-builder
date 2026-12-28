@@ -1,6 +1,6 @@
 (function () {
   const { svg, fileTypeIcon } = window.WAIcons;
-  const { escapeHtml, formatDate, openModal, confirmDialog, actionSheet, showPopupMenu, toast } = window.WAUI;
+  const { escapeHtml, formatDate, formatBytes, openModal, confirmDialog, actionSheet, showPopupMenu, toast } = window.WAUI;
   const { call, on, haptic } = window.WAStorage;
 
   let activeProject = '';
@@ -10,6 +10,8 @@
   let searchText = '';
   let clipboard = null;
   let serverUrl = '';
+
+  const IMAGE_EXT = /\.(png|jpe?g|webp|gif|svg|ico)$/i;
 
   function parentOf(p) {
     const idx = p.lastIndexOf('/');
@@ -29,6 +31,25 @@
     return true;
   }
 
+  async function openImagePreview(projectName, file) {
+    const res = await call('readFileDataUrl', { projectName, path: file.path });
+    if (!res.ok) { toast(res.error || 'Could not load image.'); return; }
+    openModal({
+      title: file.name,
+      bodyHtml: `
+        <div class="img-preview-box">
+          <img src="${res.dataUrl}" alt="${escapeHtml(file.name)}">
+        </div>
+        <div style="display:flex;justify-content:space-between;margin-top:10px;font-size:12px;color:var(--text-sub);">
+          <span>${escapeHtml(res.mime || 'image')}</span>
+          <span>${formatBytes(res.sizeBytes)}</span>
+        </div>
+      `,
+      footerHtml: `<button type="button" class="hw-dlg-btn" data-action="close">CLOSE</button>`,
+      onMount(el, h) { el.querySelector('[data-action="close"]')?.addEventListener('click', () => h.close()); }
+    });
+  }
+
   function defaultStarterFor(fileName) {
     const ext = fileName.split('.').pop().toLowerCase();
     if (ext === 'html' || ext === 'htm') return '<!DOCTYPE html>\n<html lang="en">\n<head>\n  <meta charset="UTF-8">\n  <meta name="viewport" content="width=device-width, initial-scale=1.0">\n  <title>Page</title>\n</head>\n<body>\n  \n</body>\n</html>\n';
@@ -41,15 +62,17 @@
   }
 
   async function toggleServer(projectName, paint) {
+    if (serverUrl) {
+      await call('stopServer');
+      serverUrl = '';
+      toast('Local server stopped.');
+      paint();
+      return;
+    }
     const preferredPort = window.WAApp.getState().settings.previewPreferredPort || 45267;
     const srv = await call('startServer', { projectName, port: preferredPort });
-    if (srv.ok) {
-      serverUrl = srv.url;
-      toast(`Local server live: ${srv.url}`);
-      paint();
-    } else {
-      toast(srv.error || 'Could not start local server.');
-    }
+    if (srv.ok) { serverUrl = srv.url; toast(`Local server live: ${srv.url}`); paint(); }
+    else toast(srv.error || 'Could not start local server.');
   }
 
   function openCreateEntryModal(projectName, rerender) {
@@ -93,6 +116,9 @@
   function openFileMenu(entry, anchorEl, rerender) {
     const items = [];
     if (!entry.isDirectory) {
+      if (IMAGE_EXT.test(entry.name)) {
+        items.push({ label: 'Preview Image', onClick: () => openImagePreview(activeProject, entry) });
+      }
       items.push({
         label: 'Edit in CodeMirror',
         onClick: () => window.WANav.navigate('editor', { projectName: activeProject, filePath: entry.path })
@@ -136,21 +162,9 @@
           });
         }
       },
-      {
-        label: 'Move',
-        onClick: () => { clipboard = { mode: 'move', path: entry.path }; toast('Open destination folder and tap PASTE.'); rerender(); }
-      },
-      {
-        label: 'Copy',
-        onClick: () => { clipboard = { mode: 'copy', path: entry.path }; toast('Open destination folder and tap PASTE.'); rerender(); }
-      },
-      {
-        label: 'Copy Path',
-        onClick: async () => {
-          try { await navigator.clipboard.writeText(entry.path); } catch (_e) {}
-          toast(`Copied: ${entry.path}`);
-        }
-      },
+      { label: 'Move', onClick: () => { clipboard = { mode: 'move', path: entry.path }; toast('Open target folder and tap PASTE.'); rerender(); } },
+      { label: 'Copy', onClick: () => { clipboard = { mode: 'copy', path: entry.path }; toast('Open target folder and tap PASTE.'); rerender(); } },
+      { label: 'Copy Path', onClick: async () => { try { await navigator.clipboard.writeText(entry.path); } catch (_e) {} toast(`Copied: ${entry.path}`); } },
       {
         label: 'Delete',
         danger: true,
@@ -188,11 +202,16 @@
         ? allFiles.filter((f) => f.name.toLowerCase().includes(searchText.toLowerCase()))
         : directChildren(allFiles, currentFolder);
       const segments = currentFolder ? currentFolder.split('/') : [];
+      const totalSize = allFiles.reduce((s, f) => s + (f.isDirectory ? 0 : (Number(f.size) || 0)), 0);
 
       container.innerHTML = `
         <header class="top-bar">
           <button type="button" class="icon-btn" id="wsBackBtn" aria-label="Back">${svg('chevronLeft', 22)}</button>
-          <div class="top-bar-title" style="flex:1;">${escapeHtml(projectName)}</div>
+          <div style="flex:1;min-width:0;">
+            <div class="top-bar-title">${escapeHtml(projectName)}</div>
+            <div style="font-size:11px;color:var(--text-muted);">${allFiles.filter((x) => !x.isDirectory).length} files &bull; ${formatBytes(totalSize)}</div>
+          </div>
+          <button type="button" class="icon-btn" id="wsTermBtn" aria-label="Terminal">${svg('terminal', 19)}</button>
           <button type="button" class="icon-btn" id="wsSearchGlobalBtn" aria-label="Global Search">${svg('search', 19)}</button>
         </header>
 
@@ -219,16 +238,16 @@
             </span>
           </div>
           <button type="button" class="btn btn-secondary btn-sm" id="wsServerStartBtn" style="min-height:30px;padding:0 10px;font-size:11.5px;">
-            ${serverUrl ? 'Open' : 'Start'}
+            ${serverUrl ? 'Stop' : 'Start'}
           </button>
         </div>
 
         <div class="hw-website-bar">
-          <span class="hw-website-title">Files (${visible.length})</span>
+          <span class="hw-website-title">Explorer (${visible.length})</span>
           <div class="hw-website-tools">
-            <button type="button" class="icon-btn" id="hwWsSearch" aria-label="Filter files" style="width:38px;height:38px;min-width:38px;min-height:38px;">${svg('search', 18)}</button>
-            <button type="button" class="icon-btn" id="hwWsGit" aria-label="Git init" style="width:38px;height:38px;min-width:38px;min-height:38px;">${svg('git', 18)}</button>
-            <button type="button" class="icon-btn" id="hwWsImport" aria-label="Import file" style="width:38px;height:38px;min-width:38px;min-height:38px;" data-testid="import_file_button">${svg('upload', 18)}</button>
+            <button type="button" class="icon-btn" id="hwWsSearch" aria-label="Filter files" style="width:36px;height:36px;min-width:36px;min-height:36px;">${svg('search', 17)}</button>
+            <button type="button" class="icon-btn" id="hwWsGit" aria-label="Git init" style="width:36px;height:36px;min-width:36px;min-height:36px;">${svg('git', 17)}</button>
+            <button type="button" class="icon-btn" id="hwWsImport" aria-label="Import file" style="width:36px;height:36px;min-width:36px;min-height:36px;" data-testid="import_file_button">${svg('upload', 17)}</button>
             <button type="button" class="btn btn-primary btn-sm" id="hwWsPlus" style="margin-left:4px;min-height:34px;padding:0 10px;">${svg('plus', 15)}<span>New</span></button>
           </div>
         </div>
@@ -236,7 +255,7 @@
         ${searchOpen ? `
           <div class="hw-inline-search">
             ${svg('search', 16)}
-            <input id="hwWsSearchInput" type="text" placeholder="Filter current project files..." value="${escapeHtml(searchText)}">
+            <input id="hwWsSearchInput" type="text" placeholder="Filter project files..." value="${escapeHtml(searchText)}">
             <button type="button" class="icon-btn" id="hwWsSearchClear" style="width:32px;height:32px;min-width:32px;min-height:32px;">${svg('x', 16)}</button>
           </div>
         ` : ''}
@@ -246,21 +265,20 @@
             <button type="button" class="hw-crumb" data-crumb="">/</button>
             ${segments.map((seg, i) => {
               const full = segments.slice(0, i + 1).join('/');
-              const isLast = i === segments.length - 1;
-              return `<span>/</span><button type="button" class="hw-crumb ${isLast ? 'current' : ''}" data-crumb="${escapeHtml(full)}">${escapeHtml(seg)}</button>`;
+              return `<span>/</span><button type="button" class="hw-crumb ${i === segments.length - 1 ? 'current' : ''}" data-crumb="${escapeHtml(full)}">${escapeHtml(seg)}</button>`;
             }).join('')}
           </div>
         ` : ''}
 
         <div class="hw-explorer-box">
           ${visible.length === 0 ? `
-            <div style="padding:40px 16px;text-align:center;color:var(--text-sub);font-size:13.5px;">Folder is empty. Tap <strong>+ New</strong> to add a file.</div>
+            <div style="padding:40px 16px;text-align:center;color:var(--text-sub);font-size:13.5px;">Folder is empty. Tap <strong>+ New</strong> to create a file.</div>
           ` : visible.map((f) => `
-            <div class="hw-file-row" data-entry-path="${escapeHtml(f.path)}" data-is-dir="${f.isDirectory ? '1' : '0'}">
+            <div class="hw-file-row" data-entry-path="${escapeHtml(f.path)}" data-is-dir="${f.isDirectory ? '1' : '0'}" data-entry-name="${escapeHtml(f.name)}">
               ${fileTypeIcon(f.name, f.isDirectory, 24)}
               <div class="hw-file-info">
                 <div class="hw-file-name">${escapeHtml(f.name)}</div>
-                <div class="hw-file-meta">${f.isDirectory ? 'Folder' : formatDate(f.lastModified)}</div>
+                <div class="hw-file-meta">${f.isDirectory ? 'Folder' : `${formatBytes(f.size)} &bull; ${formatDate(f.lastModified)}`}</div>
               </div>
               <button type="button" class="icon-btn" data-entry-menu="${escapeHtml(f.path)}" aria-label="Options">${svg('more', 18)}</button>
             </div>
@@ -279,20 +297,14 @@
       `;
 
       container.querySelector('#wsBackBtn')?.addEventListener('click', () => window.WANav.back());
+      container.querySelector('#wsTermBtn')?.addEventListener('click', () => window.WANav.navigate('terminal', { projectName }));
       container.querySelector('#wsSearchGlobalBtn')?.addEventListener('click', () => window.WADevTools.openGlobalSearchModal(projectName));
       container.querySelector('#wsRunPreviewBtn')?.addEventListener('click', () => window.WANav.navigate('preview', { projectName, entryPath: 'index.html' }));
       container.querySelector('#wsBuildApkBtn')?.addEventListener('click', () => window.WANav.navigate('apkbuilder', { projectName }));
       container.querySelector('#wsExportZipBtn')?.addEventListener('click', () => window.WATools.openExportZipModal(projectName));
-      container.querySelector('#wsServerStartBtn')?.addEventListener('click', () => {
-        if (serverUrl) window.WANav.navigate('preview', { projectName, entryPath: 'index.html' });
-        else toggleServer(projectName, paint);
-      });
+      container.querySelector('#wsServerStartBtn')?.addEventListener('click', () => toggleServer(projectName, paint));
 
-      container.querySelector('#hwWsSearch')?.addEventListener('click', () => {
-        searchOpen = !searchOpen;
-        if (!searchOpen) searchText = '';
-        paint();
-      });
+      container.querySelector('#hwWsSearch')?.addEventListener('click', () => { searchOpen = !searchOpen; if (!searchOpen) searchText = ''; paint(); });
       container.querySelector('#hwWsSearchInput')?.addEventListener('input', (e) => {
         searchText = e.target.value || '';
         paint();
@@ -302,10 +314,7 @@
       container.querySelector('#hwWsSearchClear')?.addEventListener('click', () => { searchText = ''; searchOpen = false; paint(); });
 
       container.querySelector('#hwWsGit')?.addEventListener('click', () => {
-        if (allFiles.some((f) => f.name === '.git' && f.isDirectory)) {
-          toast('Git repository already initialized (.git found).');
-          return;
-        }
+        if (allFiles.some((f) => f.name === '.git' && f.isDirectory)) { toast('Git repository already initialized (.git found).'); return; }
         confirmDialog({
           title: 'Initialize Git',
           message: 'Initialize a local .git repository structure in this project?',
@@ -337,8 +346,14 @@
           if (e.target.closest('[data-entry-menu]')) return;
           haptic('light');
           const p = row.getAttribute('data-entry-path');
+          const name = row.getAttribute('data-entry-name') || '';
           if (row.getAttribute('data-is-dir') === '1') { currentFolder = p; paint(); }
-          else window.WANav.navigate('editor', { projectName, filePath: p });
+          else if (IMAGE_EXT.test(name) && !/\.svg$/i.test(name)) {
+            const entry = allFiles.find((x) => x.path === p);
+            if (entry) openImagePreview(projectName, entry);
+          } else {
+            window.WANav.navigate('editor', { projectName, filePath: p });
+          }
         });
       });
       container.querySelectorAll('[data-entry-menu]').forEach((btn) => {
@@ -352,9 +367,7 @@
       container.querySelector('#hwPasteCancel')?.addEventListener('click', () => { clipboard = null; paint(); });
       container.querySelector('#hwPasteConfirm')?.addEventListener('click', async () => {
         if (!clipboard) return;
-        const res = await call('pasteItems', {
-          projectName, sourcePaths: [clipboard.path], destFolder: currentFolder, isMove: clipboard.mode === 'move', overwrite: false
-        });
+        const res = await call('pasteItems', { projectName, sourcePaths: [clipboard.path], destFolder: currentFolder, isMove: clipboard.mode === 'move', overwrite: false });
         clipboard = null;
         if (!res.ok) toast(res.error || 'Operation failed.');
         await loadProject(projectName);
@@ -368,9 +381,7 @@
     });
 
     paint();
-    loadProject(projectName).then((ok) => {
-      if (ok && window.WANav.getCurrentRoute() === 'workspace') paint();
-    });
+    loadProject(projectName).then((ok) => { if (ok && window.WANav.getCurrentRoute() === 'workspace') paint(); });
 
     return () => { offImport(); };
   }
