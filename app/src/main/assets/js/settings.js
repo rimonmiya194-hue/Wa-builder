@@ -151,6 +151,10 @@
     const storagePath = st.storage?.displayPath || 'Not selected yet';
     const themeLabel = s.theme === 'dark' ? 'Dark Mode' : s.theme === 'system' ? 'Follow System' : 'Light Mode';
     const langLabels = { system: 'System Default', en: 'English', bn: 'বাংলা (Bangla)', es: 'Español', zh: '简体中文' };
+    const fontLabels = { system: 'System Mono', jetbrains: 'JetBrains Mono', firacode: 'Fira Code', sourcecode: 'Source Code Pro' };
+    const curFont = fontLabels[s.editorFontFamily] ? s.editorFontFamily : 'system';
+    const curTabSize = Number(s.editorTabSize) === 4 ? 4 : 2;
+    const curLineHeight = Number(s.editorLineHeight) >= 1.2 && Number(s.editorLineHeight) <= 2.4 ? Number(s.editorLineHeight) : 1.5;
 
     container.innerHTML = `
       <header class="page-header">
@@ -182,9 +186,24 @@
       <div class="settings-group">
         <div class="settings-group-label">IDE &amp; Preview</div>
         <div class="settings-card-list">
-          <button type="button" class="setting-card" id="stFontSizeBtn">
+          <button type="button" class="setting-card" id="stFontFamilyBtn" data-testid="settings_font_family_button">
             <span class="setting-icon">${svg('code', 19)}</span>
+            <span class="setting-body"><span class="setting-title">Editor Font Family</span><span class="setting-desc">${fontLabels[curFont]}</span></span>
+            <span class="setting-trailing">${svg('chevronRight', 18)}</span>
+          </button>
+          <button type="button" class="setting-card" id="stFontSizeBtn">
+            <span class="setting-icon">${svg('edit', 19)}</span>
             <span class="setting-body"><span class="setting-title">Editor Font Size</span><span class="setting-desc">${Number(s.editorFontSize) || 14}px</span></span>
+            <span class="setting-trailing">${svg('chevronRight', 18)}</span>
+          </button>
+          <button type="button" class="setting-card" id="stTabSizeBtn">
+            <span class="setting-icon">${svg('outline', 19)}</span>
+            <span class="setting-body"><span class="setting-title">Tab Size</span><span class="setting-desc">${curTabSize} spaces</span></span>
+            <span class="setting-trailing">${svg('chevronRight', 18)}</span>
+          </button>
+          <button type="button" class="setting-card" id="stLineHeightBtn">
+            <span class="setting-icon">${svg('list', 19)}</span>
+            <span class="setting-body"><span class="setting-title">Editor Line Height</span><span class="setting-desc">${curLineHeight}</span></span>
             <span class="setting-trailing">${svg('chevronRight', 18)}</span>
           </button>
           <div class="setting-card" style="cursor:default;">
@@ -222,8 +241,28 @@
             <span class="setting-body"><span class="setting-title">Built APKs Manager</span><span class="setting-desc">${st.builtApkCount || 0} compiled &amp; signed APK(s)</span></span>
             <span class="setting-trailing">${svg('chevronRight', 18)}</span>
           </button>
-          <button type="button" class="setting-card" id="stTemplatesBtn">
+          <div class="setting-card" style="cursor:default;">
+            <span class="setting-icon">${svg('bolt', 19)}</span>
+            <span class="setting-body"><span class="setting-title">Haptics</span><span class="setting-desc">Subtle tactile feedback on actions</span></span>
+            <label class="hw-switch"><input id="stHapticsSw" type="checkbox" ${s.hapticsEnabled !== false ? 'checked' : ''}><span class="hw-switch-track"></span></label>
+          </div>
+          <div class="setting-card" style="cursor:default;">
             <span class="setting-icon">${svg('sparkles', 19)}</span>
+            <span class="setting-body"><span class="setting-title">UI Animations</span><span class="setting-desc">Smooth transitions &amp; studio motion</span></span>
+            <label class="hw-switch"><input id="stAnimSw" type="checkbox" ${s.animationsEnabled !== false ? 'checked' : ''}><span class="hw-switch-track"></span></label>
+          </div>
+          <button type="button" class="setting-card" id="stAssetLibBtn" data-testid="settings_asset_library_button">
+            <span class="setting-icon">${svg('image', 19)}</span>
+            <span class="setting-body"><span class="setting-title">Offline Asset Library</span><span class="setting-desc">10 HD images &amp; 8 bundled fonts</span></span>
+            <span class="setting-trailing">${svg('chevronRight', 18)}</span>
+          </button>
+          <button type="button" class="setting-card" id="stTypoLabBtn">
+            <span class="setting-icon">${svg('palette', 19)}</span>
+            <span class="setting-body"><span class="setting-title">Typography &amp; Font Lab</span><span class="setting-desc">Preview Bangla &amp; Google Fonts offline</span></span>
+            <span class="setting-trailing">${svg('chevronRight', 18)}</span>
+          </button>
+          <button type="button" class="setting-card" id="stTemplatesBtn">
+            <span class="setting-icon">${svg('layers', 19)}</span>
             <span class="setting-body"><span class="setting-title">Template Gallery</span><span class="setting-desc">Browse 12 offline starter kits</span></span>
             <span class="setting-trailing">${svg('chevronRight', 18)}</span>
           </button>
@@ -304,6 +343,27 @@
       });
     });
 
+    container.querySelector('#stFontFamilyBtn')?.addEventListener('click', () => {
+      radioDialog({
+        title: 'Editor Font Family',
+        options: [
+          { value: 'system', label: 'System Mono' },
+          { value: 'jetbrains', label: 'JetBrains Mono (Bundled)' },
+          { value: 'firacode', label: 'Fira Code (Bundled)' },
+          { value: 'sourcecode', label: 'Source Code Pro (Bundled)' }
+        ],
+        selectedValue: curFont,
+        onSelect: async (val) => {
+          const res = await call('updateSettings', { editorFontFamily: val });
+          if (res.ok && res.settings) window.WAApp.getState().settings = res.settings;
+          else window.WAApp.getState().settings.editorFontFamily = val;
+          document.body.setAttribute('data-ed-font', val);
+          toast(`Font: ${fontLabels[val] || val}`);
+          renderSettings(container);
+        }
+      });
+    });
+
     container.querySelector('#stFontSizeBtn')?.addEventListener('click', () => {
       radioDialog({
         title: 'Editor Font Size',
@@ -317,17 +377,57 @@
       });
     });
 
+    container.querySelector('#stTabSizeBtn')?.addEventListener('click', () => {
+      radioDialog({
+        title: 'Tab Size',
+        options: [
+          { value: '2', label: '2 spaces' },
+          { value: '4', label: '4 spaces' }
+        ],
+        selectedValue: String(curTabSize),
+        onSelect: async (val) => {
+          const n = Number(val) === 4 ? 4 : 2;
+          const res = await call('updateSettings', { editorTabSize: n });
+          if (res.ok && res.settings) window.WAApp.getState().settings = res.settings;
+          else window.WAApp.getState().settings.editorTabSize = n;
+          toast(`Tab size: ${n} spaces`);
+          renderSettings(container);
+        }
+      });
+    });
+
+    container.querySelector('#stLineHeightBtn')?.addEventListener('click', () => {
+      radioDialog({
+        title: 'Editor Line Height',
+        options: ['1.4', '1.55', '1.7', '1.9'].map((v) => ({ value: v, label: v })),
+        selectedValue: String(curLineHeight),
+        onSelect: async (val) => {
+          const n = Number(val) || 1.5;
+          const res = await call('updateSettings', { editorLineHeight: n });
+          if (res.ok && res.settings) window.WAApp.getState().settings = res.settings;
+          else window.WAApp.getState().settings.editorLineHeight = n;
+          toast(`Line height: ${n}`);
+          renderSettings(container);
+        }
+      });
+    });
+
     const saveToggle = async (key, checked, label) => {
       const patch = {};
       patch[key] = checked;
       const res = await call('updateSettings', patch);
       if (res.ok && res.settings) window.WAApp.getState().settings = res.settings;
       else window.WAApp.getState().settings[key] = checked;
+      if (key === 'animationsEnabled' && window.WAApp.applyEditorPrefs) {
+        window.WAApp.applyEditorPrefs(window.WAApp.getState().settings);
+      }
       toast(`${label}: ${checked ? 'On' : 'Off'}`);
     };
     container.querySelector('#stWrapSw')?.addEventListener('change', (e) => saveToggle('editorWordWrap', !!e.target.checked, 'Word Wrap'));
     container.querySelector('#stLineNumSw')?.addEventListener('change', (e) => saveToggle('editorLineNumbers', !!e.target.checked, 'Line Numbers'));
     container.querySelector('#stAutosaveSw')?.addEventListener('change', (e) => saveToggle('editorAutosave', !!e.target.checked, 'Auto-Save'));
+    container.querySelector('#stHapticsSw')?.addEventListener('change', (e) => saveToggle('hapticsEnabled', !!e.target.checked, 'Haptics'));
+    container.querySelector('#stAnimSw')?.addEventListener('change', (e) => saveToggle('animationsEnabled', !!e.target.checked, 'UI Animations'));
     container.querySelector('#stSymbolsBtn')?.addEventListener('click', () => openSymbolsDialog(() => renderSettings(container)));
     container.querySelector('#stConsoleBtn')?.addEventListener('click', () => {
       radioDialog({
@@ -347,6 +447,11 @@
     });
     container.querySelector('#stServerBtn')?.addEventListener('click', () => openServerConfigDialog(() => renderSettings(container)));
     container.querySelector('#stApkMgrBtn')?.addEventListener('click', () => window.WANav.navigate('apkmanager'));
+    container.querySelector('#stAssetLibBtn')?.addEventListener('click', () => window.WANav.navigate('assetlib'));
+    container.querySelector('#stTypoLabBtn')?.addEventListener('click', () => {
+      if (window.WAStudioSuite?.openTypographyLab) window.WAStudioSuite.openTypographyLab();
+      else window.WANav.navigate('tools');
+    });
     container.querySelector('#stTemplatesBtn')?.addEventListener('click', () => window.WANav.navigate('templates'));
     container.querySelector('#stCacheBtn')?.addEventListener('click', async () => {
       await call('clearCache');

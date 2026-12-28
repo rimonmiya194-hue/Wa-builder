@@ -6,9 +6,14 @@
       effectiveDark: true,
       previewPreferredPort: 45267,
       editorFontSize: 14,
+      editorFontFamily: 'system',
+      editorTabSize: 2,
+      editorLineHeight: 1.5,
       editorWordWrap: true,
       editorLineNumbers: true,
       editorAutosave: true,
+      hapticsEnabled: true,
+      animationsEnabled: true,
       notifSound: true,
       notifVibrate: true,
       notifBuildAlerts: true,
@@ -23,9 +28,18 @@
   let activeImportDialog = null;
   let activeExportDialog = null;
 
+  function applyEditorPrefs(s) {
+    if (!s || !document.body) return;
+    const allowed = new Set(['system', 'jetbrains', 'firacode', 'sourcecode']);
+    const fam = allowed.has(s.editorFontFamily) ? s.editorFontFamily : 'system';
+    document.body.setAttribute('data-ed-font', fam);
+    document.body.classList.toggle('reduce-motion', s.animationsEnabled === false);
+  }
+
   function applyTheme(s) {
     const isDark = s.theme === 'dark' || (s.theme === 'system' && (s.effectiveDark || window.matchMedia?.('(prefers-color-scheme: dark)').matches));
     document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+    applyEditorPrefs(s);
   }
 
   async function refreshState() {
@@ -39,6 +53,7 @@
     if (setRes.ok && setRes.settings) {
       state.settings = setRes.settings;
       applyTheme(state.settings);
+      applyEditorPrefs(state.settings);
       window.WAI18n.setLanguage(state.settings.language || 'en');
     }
     if (stRes.ok && stRes.storage) state.storage = stRes.storage;
@@ -381,6 +396,24 @@
         <span class="tpl-banner-arrow">${svg('arrowRight', 18)}</span>
       </button>
 
+      <!-- Studio Assets & Font Lab Quick Strip -->
+      <div class="quick-grid" style="margin-bottom:14px;">
+        <button type="button" class="quick-card" id="homeAssetLibBtn" data-testid="home_asset_library_button">
+          <span class="quick-card-icon" style="background:rgba(16,185,129,0.16);color:var(--success);">${svg('image', 19)}</span>
+          <div>
+            <div class="quick-card-title">Asset Library</div>
+            <div class="quick-card-desc">10 HD imgs &amp; 8 fonts</div>
+          </div>
+        </button>
+        <button type="button" class="quick-card" id="homeTypoLabBtn" data-testid="home_typography_lab_button">
+          <span class="quick-card-icon" style="background:rgba(245,158,11,0.16);color:var(--warning);">${svg('palette', 19)}</span>
+          <div>
+            <div class="quick-card-title">Font &amp; UI Lab</div>
+            <div class="quick-card-desc">Bangla &amp; code fonts</div>
+          </div>
+        </button>
+      </div>
+
       <!-- Recent Projects -->
       <div class="section-header" style="margin-top:4px;">
         <span class="section-title">Recent Projects</span>
@@ -445,6 +478,11 @@
     container.querySelector('#qaTerminal')?.addEventListener('click', () => window.WANav.navigate('terminal', { projectName: recent[0]?.name || '' }));
     container.querySelector('#qaApkMgr')?.addEventListener('click', () => window.WANav.navigate('apkmanager'));
     container.querySelector('#homeTemplatesBtn')?.addEventListener('click', () => window.WANav.navigate('templates'));
+    container.querySelector('#homeAssetLibBtn')?.addEventListener('click', () => window.WANav.navigate('assetlib'));
+    container.querySelector('#homeTypoLabBtn')?.addEventListener('click', () => {
+      if (window.WAStudioSuite?.openTypographyLab) window.WAStudioSuite.openTypographyLab();
+      else window.WANav.navigate('tools');
+    });
     container.querySelector('#homeEmptyCreate')?.addEventListener('click', () => openCreateProjectDialog('base'));
     container.querySelector('#homeEmptyTpl')?.addEventListener('click', () => window.WANav.navigate('templates'));
     container.querySelector('#homeAllProjBtn')?.addEventListener('click', () => window.WANav.navigate('projects'));
@@ -467,6 +505,7 @@
     refreshState,
     refreshProjects: refreshState,
     applyTheme,
+    applyEditorPrefs,
     openCreateProjectDialog,
     openCloneGitDialog,
     openImportTypeDialog,

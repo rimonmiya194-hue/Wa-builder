@@ -54,7 +54,7 @@ class SettingsManager(private val context: Context) {
   var editorFontFamily: String
     get() = prefs.getString(KEY_EDITOR_FONT_FAMILY, "system") ?: "system"
     set(value) {
-      val v = if (value in setOf("system", "jetbrains", "classic")) value else "system"
+      val v = if (value in setOf("system", "jetbrains", "firacode", "sourcecode", "classic")) value else "system"
       prefs.edit().putString(KEY_EDITOR_FONT_FAMILY, v).apply()
     }
 

@@ -292,190 +292,161 @@
     await runAuditAndRender();
   }
 
+  let hubCat = 'all';
+  let hubQuery = '';
+
   function renderToolsScreen(container) {
     bindToolEvents();
     const activeProj = pickProjectName('');
     const apkCount = window.WAApp.getState().builtApkCount || 0;
 
-    container.innerHTML = `
-      <header class="page-header">
-        <div class="page-header-left">
-          <div class="page-icon-badge">${svg('layers', 22)}</div>
-          <div>
-            <h1 class="page-title">Developer Tools</h1>
-            <p class="page-subtitle">${activeProj ? `Active: ${escapeHtml(activeProj)}` : 'Offline IDE Suite &amp; Build Tools'}</p>
+    const CATEGORIES = [
+      { id: 'all', label: 'All' },
+      { id: 'build', label: 'Build' },
+      { id: 'design', label: 'Design' },
+      { id: 'code', label: 'Code' },
+      { id: 'data', label: 'Data' },
+      { id: 'media', label: 'Media' },
+      { id: 'learn', label: 'Learn' }
+    ];
+
+    const TOOLS = [
+      // Build & Workspace
+      { id: 'apkMgr', cat: 'build', icon: 'package', bg: 'var(--success-soft)', col: 'var(--success)', title: 'Built APKs', desc: `${apkCount} signed package${apkCount === 1 ? '' : 's'}`, run: () => window.WANav.navigate('apkmanager') },
+      { id: 'term', cat: 'build', icon: 'terminal', title: 'Project Terminal', desc: 'SAF shell: ls, cat, grep, audit', run: () => window.WANav.navigate('terminal', { projectName: activeProj }) },
+      { id: 'preview', cat: 'build', icon: 'eye', title: 'Live Preview', desc: 'Responsive view & console', run: () => activeProj ? window.WANav.navigate('preview', { projectName: activeProj, entryFile: 'index.html' }) : toast('Create a project first.', 'info') },
+      { id: 'server', cat: 'build', icon: 'server', title: 'Local Server', desc: '127.0.0.1 HTTP server', run: () => activeProj ? window.WAPreview?.openServerSheet?.() : toast('Create a project first.', 'info') },
+      { id: 'publish', cat: 'build', icon: 'cloudUpload', title: 'Publish & Deploy', desc: 'Static audit & hosting guides', run: () => window.WANav.navigate('publishing', { projectName: activeProj }) },
+      { id: 'export', cat: 'build', icon: 'download', title: 'Export ZIP', desc: 'Save or share project archive', run: () => openExportZipModal(activeProj) },
+      { id: 'backup', cat: 'build', icon: 'history', title: 'Backup & Restore', desc: 'Verified ZIP snapshots', run: () => window.WANav.navigate('backups') },
+      { id: 'git', cat: 'build', icon: 'git', title: 'Git Clone', desc: 'Pull public or private repo', run: () => window.WAApp.openCloneGitDialog() },
+
+      // Design Labs
+      { id: 'grad', cat: 'design', icon: 'palette', bg: 'rgba(236,72,153,0.16)', col: '#f472b6', title: 'Gradient Studio', desc: 'Multi-stop linear, radial, conic', run: () => window.WAStudioSuite.openGradientLab() },
+      { id: 'shadow', cat: 'design', icon: 'shadow', title: 'Box Shadow Lab', desc: 'Shadow & glassmorphism CSS', run: () => window.WADevToolsPro.openShadowModal() },
+      { id: 'grid', cat: 'design', icon: 'grid', title: 'CSS Grid Builder', desc: 'Visual columns, rows & gap', run: () => window.WAStudioSuite.openGridLab() },
+      { id: 'flex', cat: 'design', icon: 'layout', title: 'Flexbox Lab', desc: 'Interactive alignment builder', run: () => window.WADevToolsPro.openFlexboxModal() },
+      { id: 'anim', cat: 'design', icon: 'sparkles', title: 'Animation Studio', desc: 'Live @keyframes & easing lab', run: () => window.WAStudioSuite.openAnimationLab() },
+      { id: 'contrast', cat: 'design', icon: 'sun', title: 'Contrast & Palette', desc: 'WCAG AA/AAA ratio & hues', run: () => window.WAStudioSuite.openContrastLab() },
+      { id: 'units', cat: 'design', icon: 'calc', title: 'Unit Converter', desc: 'px, rem, em, vw, vh, pt, %', run: () => window.WAStudioSuite.openUnitsModal() },
+      { id: 'color', cat: 'design', icon: 'palette', title: 'Color Picker', desc: 'Classic hex & gradient helper', run: () => window.WADevTools.openColorGradientTool(null) },
+
+      // Code Tools
+      { id: 'search', cat: 'code', icon: 'search', title: 'Project Search', desc: 'Find text across files', run: () => window.WADevTools.openGlobalSearchModal(activeProj) },
+      { id: 'regex', cat: 'code', icon: 'regex', title: 'Regex Tester', desc: 'Live match highlight & presets', run: () => window.WADevToolsPro.openRegexModal() },
+      { id: 'diff', cat: 'code', icon: 'code', title: 'Code Diff', desc: 'Line-by-line LCS comparator', run: () => window.WAStudioSuite.openDiffModal() },
+      { id: 'md', cat: 'code', icon: 'edit', title: 'Markdown Studio', desc: 'Live preview & HTML export', run: () => window.WAStudioSuite.openMarkdownLab() },
+      { id: 'snips', cat: 'code', icon: 'code', title: 'Code Snippets', desc: 'HTML, CSS, JS & PHP blocks', run: () => window.WADevTools.openSnippetsLibrary(null) },
+      { id: 'seo', cat: 'code', icon: 'tag', title: 'SEO Meta Tags', desc: 'OpenGraph & Twitter cards', run: () => window.WADevToolsPro.openSeoModal() },
+
+      // Data & Security
+      { id: 'json', cat: 'data', icon: 'braces', title: 'JSON Tool', desc: 'Beautify, minify & validate', run: () => window.WADevToolsPro.openJsonModal() },
+      { id: 'enc', cat: 'data', icon: 'lock', title: 'Base64 / URL', desc: 'UTF-8 safe encode & decode', run: () => window.WADevToolsPro.openEncoderModal() },
+      { id: 'jwt', cat: 'data', icon: 'shield', title: 'JWT Decoder', desc: 'Offline header & expiry inspect', run: () => window.WAStudioSuite.openJwtModal() },
+      { id: 'crypto', cat: 'data', icon: 'shield', bg: 'rgba(16,185,129,0.16)', col: '#34d399', title: 'Hash & UUID Lab', desc: 'SHA-256/512, UUID v4, secrets', run: () => window.WAStudioSuite.openCryptoModal() },
+      { id: 'qr', cat: 'data', icon: 'qr', title: 'QR Generator', desc: 'Scannable offline QR codes', run: () => window.WADevToolsPro.openQrModal() },
+
+      // Media & Assets
+      { id: 'assetlib', cat: 'media', icon: 'image', bg: 'rgba(139,92,246,0.16)', col: '#a78bfa', title: 'Asset Library', desc: '10 HD images & 8 offline fonts', run: () => window.WANav.navigate('assetlib') },
+      { id: 'typo', cat: 'media', icon: 'book', title: 'Typography Lab', desc: 'Preview bundled & Bangla fonts', run: () => window.WAStudioSuite.openTypographyLab() },
+      { id: 'svg', cat: 'media', icon: 'layers', title: 'SVG Wave Studio', desc: 'Build & save section dividers', run: () => window.WAStudioSuite.openSvgStudio() },
+      { id: 'tpl', cat: 'media', icon: 'sparkles', title: 'Template Gallery', desc: '12 offline starter kits', run: () => window.WANav.navigate('templates') },
+
+      // Learn
+      { id: 'docs', cat: 'learn', icon: 'book', title: 'Offline Docs', desc: 'HTML/CSS/JS/PHP/SQL reference', run: () => window.WADevToolsPro.openDocsModal() },
+      { id: 'quiz', cat: 'learn', icon: 'checkSquare', title: 'Dev Quiz Lab', desc: 'Interactive skill challenges', run: () => window.WAStudioSuite.openQuizModal() }
+    ];
+
+    const paint = () => {
+      const q = hubQuery.trim().toLowerCase();
+      const filtered = TOOLS.filter((t) =>
+        (hubCat === 'all' || t.cat === hubCat) &&
+        (!q || t.title.toLowerCase().includes(q) || t.desc.toLowerCase().includes(q) || t.cat.includes(q))
+      );
+
+      container.innerHTML = `
+        <header class="page-header">
+          <div class="page-header-left">
+            <div class="page-icon-badge">${svg('layers', 22)}</div>
+            <div>
+              <h1 class="page-title">Studio Hub</h1>
+              <p class="page-subtitle">${TOOLS.length} Pro Tools &bull; ${activeProj ? escapeHtml(activeProj) : '100% Offline Ready'}</p>
+            </div>
           </div>
+          <button class="icon-btn" id="toolsTermBtn" type="button" aria-label="Project Terminal">${svg('terminal', 19)}</button>
+        </header>
+
+        <button type="button" class="pro-hero" id="tBuildApk" data-testid="tools_build_apk_tile" style="min-height:126px;width:100%;text-align:left;padding:16px;">
+          <img class="pro-hero-img" src="img/apk_banner.jpg" alt="">
+          <div class="pro-hero-scrim"></div>
+          <div class="pro-hero-content" style="max-width:86%;">
+            <div class="pro-hero-badge">${svg('shield', 11)}<span>Native v1+v2 Compiler</span></div>
+            <div class="pro-hero-title" style="font-size:18px;">Build Signed Android APK</div>
+            <div class="pro-hero-sub" style="font-size:11.5px;">Package HTML/CSS/JS with RSA-2048 signing, zipalign &amp; custom icon.</div>
+          </div>
+        </button>
+
+        <div class="hub-search-wrap">
+          ${svg('search', 17)}
+          <input id="hubSearch" class="hub-search-input" type="search" placeholder="Search 33+ tools, labs, utilities..." value="${escapeHtml(hubQuery)}">
         </div>
-        <button class="icon-btn" id="toolsTermBtn" type="button" aria-label="Project Terminal">${svg('terminal', 19)}</button>
-      </header>
 
-      <button type="button" class="pro-hero" id="tBuildApk" data-testid="tools_build_apk_tile" style="min-height:132px;width:100%;text-align:left;padding:16px;">
-        <img class="pro-hero-img" src="img/apk_banner.jpg" alt="">
-        <div class="pro-hero-scrim"></div>
-        <div class="pro-hero-content" style="max-width:86%;">
-          <div class="pro-hero-badge">${svg('shield', 11)}<span>Real On-Device Compiler</span></div>
-          <div class="pro-hero-title" style="font-size:18px;">Build Signed Android APK</div>
-          <div class="pro-hero-sub" style="font-size:11.5px;">Package HTML/CSS/JS projects with v1 + v2 RSA-2048 signing &amp; custom icon.</div>
+        <div class="chip-group" style="margin-bottom:14px;">
+          ${CATEGORIES.map((c) => `<button type="button" class="chip ${hubCat === c.id ? 'active' : ''}" data-hub-cat="${c.id}">${c.label}</button>`).join('')}
         </div>
-      </button>
 
-      <div class="section-header" style="margin-top:4px;"><span class="section-title">Workspace &amp; Shipping</span></div>
-      <div class="tools-grid">
-        <button type="button" class="tool-tile" id="tApkMgr">
-          <div class="tool-tile-icon" style="background:var(--success-soft);color:var(--success);">${svg('package', 20)}</div>
-          <div class="tool-tile-title">Built APKs</div>
-          <div class="tool-tile-desc">${apkCount} signed package${apkCount === 1 ? '' : 's'}</div>
-        </button>
-        <button type="button" class="tool-tile" id="tTerminal">
-          <div class="tool-tile-icon">${svg('terminal', 20)}</div>
-          <div class="tool-tile-title">Project Terminal</div>
-          <div class="tool-tile-desc">SAF shell: ls, cat, grep, audit</div>
-        </button>
-        <button type="button" class="tool-tile" id="tTemplates">
-          <div class="tool-tile-icon" style="background:rgba(139,92,246,0.16);color:#a78bfa;">${svg('sparkles', 20)}</div>
-          <div class="tool-tile-title">Template Gallery</div>
-          <div class="tool-tile-desc">12 offline starter kits</div>
-        </button>
-        <button type="button" class="tool-tile" id="tLivePreview">
-          <div class="tool-tile-icon">${svg('eye', 20)}</div>
-          <div class="tool-tile-title">Live Preview</div>
-          <div class="tool-tile-desc">Responsive view &amp; console</div>
-        </button>
-        <button type="button" class="tool-tile" id="tLocalServer">
-          <div class="tool-tile-icon">${svg('server', 20)}</div>
-          <div class="tool-tile-title">Local Server</div>
-          <div class="tool-tile-desc">127.0.0.1 HTTP server</div>
-        </button>
-        <button type="button" class="tool-tile" id="tGlobalSearch">
-          <div class="tool-tile-icon">${svg('search', 20)}</div>
-          <div class="tool-tile-title">Project Search</div>
-          <div class="tool-tile-desc">Find text across files</div>
-        </button>
-        <button type="button" class="tool-tile" id="tPublishing">
-          <div class="tool-tile-icon">${svg('cloudUpload', 20)}</div>
-          <div class="tool-tile-title">Publish &amp; Deploy</div>
-          <div class="tool-tile-desc">Audit &amp; hosting guides</div>
-        </button>
-        <button type="button" class="tool-tile" id="tExportZip">
-          <div class="tool-tile-icon">${svg('download', 20)}</div>
-          <div class="tool-tile-title">Export ZIP</div>
-          <div class="tool-tile-desc">Save or share archive</div>
-        </button>
-        <button type="button" class="tool-tile" id="tBackup">
-          <div class="tool-tile-icon">${svg('history', 20)}</div>
-          <div class="tool-tile-title">Backup &amp; Restore</div>
-          <div class="tool-tile-desc">Verified ZIP snapshots</div>
-        </button>
-      </div>
-
-      <div class="section-header" style="margin-top:16px;"><span class="section-title">Offline Developer Playgrounds</span></div>
-      <div class="tools-grid">
-        <button type="button" class="tool-tile" id="tRegex">
-          <div class="tool-tile-icon">${svg('regex', 20)}</div>
-          <div class="tool-tile-title">Regex Tester</div>
-          <div class="tool-tile-desc">Live match highlight &amp; presets</div>
-        </button>
-        <button type="button" class="tool-tile" id="tJson">
-          <div class="tool-tile-icon">${svg('braces', 20)}</div>
-          <div class="tool-tile-title">JSON Tool</div>
-          <div class="tool-tile-desc">Beautify, minify &amp; validate</div>
-        </button>
-        <button type="button" class="tool-tile" id="tEncode">
-          <div class="tool-tile-icon">${svg('lock', 20)}</div>
-          <div class="tool-tile-title">Base64 / URL</div>
-          <div class="tool-tile-desc">UTF-8 safe encode &amp; decode</div>
-        </button>
-        <button type="button" class="tool-tile" id="tShadow">
-          <div class="tool-tile-icon">${svg('shadow', 20)}</div>
-          <div class="tool-tile-title">Box Shadow Lab</div>
-          <div class="tool-tile-desc">Shadow &amp; glassmorphism CSS</div>
-        </button>
-        <button type="button" class="tool-tile" id="tFlexbox">
-          <div class="tool-tile-icon">${svg('layout', 20)}</div>
-          <div class="tool-tile-title">Flexbox Lab</div>
-          <div class="tool-tile-desc">Visual layout generator</div>
-        </button>
-        <button type="button" class="tool-tile" id="tQr">
-          <div class="tool-tile-icon">${svg('qr', 20)}</div>
-          <div class="tool-tile-title">QR Generator</div>
-          <div class="tool-tile-desc">Scannable offline QR codes</div>
-        </button>
-        <button type="button" class="tool-tile" id="tSeo">
-          <div class="tool-tile-icon">${svg('tag', 20)}</div>
-          <div class="tool-tile-title">SEO Meta Tags</div>
-          <div class="tool-tile-desc">OpenGraph &amp; Twitter cards</div>
-        </button>
-        <button type="button" class="tool-tile" id="tDocs">
-          <div class="tool-tile-icon">${svg('book', 20)}</div>
-          <div class="tool-tile-title">Offline Docs</div>
-          <div class="tool-tile-desc">HTML/CSS/JS/PHP/SQL ref</div>
-        </button>
-        <button type="button" class="tool-tile" id="tColorTool">
-          <div class="tool-tile-icon">${svg('palette', 20)}</div>
-          <div class="tool-tile-title">Color &amp; Gradient</div>
-          <div class="tool-tile-desc">Pick colors &amp; gradients</div>
-        </button>
-        <button type="button" class="tool-tile" id="tSnippets">
-          <div class="tool-tile-icon">${svg('code', 20)}</div>
-          <div class="tool-tile-title">Code Snippets</div>
-          <div class="tool-tile-desc">Ready-to-paste boilerplates</div>
-        </button>
-      </div>
-
-      <section class="settings-group">
-        <div class="settings-group-label">Import &amp; Creator</div>
-        <div class="settings-card-list">
-          <button type="button" class="setting-card" id="tImportZip">
-            <div class="setting-icon">${svg('upload', 20)}</div>
-            <div class="setting-body"><div class="setting-title">Import ZIP / Folder</div><div class="setting-desc">Safely extract a website into WA Builder Project</div></div>
-            <span class="setting-trailing">${svg('chevronRight', 18)}</span>
-          </button>
-          <button type="button" class="setting-card" id="tGitClone">
-            <div class="setting-icon">${svg('git', 20)}</div>
-            <div class="setting-body"><div class="setting-title">Clone GitHub Repository</div><div class="setting-desc">HTTPS archive clone into your workspace</div></div>
-            <span class="setting-trailing">${svg('chevronRight', 18)}</span>
-          </button>
-          <button type="button" class="setting-card" id="tDevProfile">
-            <div class="setting-icon">${svg('user', 20)}</div>
-            <div class="setting-body"><div class="setting-title">Developer Profile</div><div class="setting-desc">NIHAD AHMED &mdash; Creator of WA Builder Studio</div></div>
-            <span class="setting-trailing">${svg('chevronRight', 18)}</span>
-          </button>
+        <div class="tools-grid" id="hubGrid">
+          ${filtered.map((t) => `
+            <button type="button" class="tool-tile" data-hub-tool="${t.id}">
+              <span class="tool-cat-badge">${t.cat}</span>
+              <div class="tool-tile-icon" ${t.bg ? `style="background:${t.bg};color:${t.col};"` : ''}>${svg(t.icon, 20)}</div>
+              <div class="tool-tile-title">${escapeHtml(t.title)}</div>
+              <div class="tool-tile-desc">${escapeHtml(t.desc)}</div>
+            </button>
+          `).join('') || `<div style="grid-column:1/-1;text-align:center;color:var(--text-muted);padding:24px;">No tools match "${escapeHtml(hubQuery)}".</div>`}
         </div>
-      </section>
-    `;
 
-    container.querySelector('#toolsTermBtn')?.addEventListener('click', () => window.WANav.navigate('terminal', { projectName: activeProj }));
-    container.querySelector('#tBuildApk')?.addEventListener('click', () => window.WANav.navigate('apkbuilder', { projectName: activeProj }));
-    container.querySelector('#tApkMgr')?.addEventListener('click', () => window.WANav.navigate('apkmanager'));
-    container.querySelector('#tTerminal')?.addEventListener('click', () => window.WANav.navigate('terminal', { projectName: activeProj }));
-    container.querySelector('#tTemplates')?.addEventListener('click', () => window.WANav.navigate('templates'));
-    container.querySelector('#tLivePreview')?.addEventListener('click', () => {
-      if (!activeProj) return toast('Create a project first.', 'info');
-      window.WANav.navigate('preview', { projectName: activeProj, entryFile: 'index.html' });
-    });
-    container.querySelector('#tLocalServer')?.addEventListener('click', () => {
-      if (!activeProj) return toast('Create a project first.', 'info');
-      window.WAPreview?.openServerSheet?.();
-    });
-    container.querySelector('#tGlobalSearch')?.addEventListener('click', () => window.WADevTools.openGlobalSearchModal(activeProj));
-    container.querySelector('#tPublishing')?.addEventListener('click', () => window.WANav.navigate('publishing', { projectName: activeProj }));
-    container.querySelector('#tExportZip')?.addEventListener('click', () => openExportZipModal(activeProj));
-    container.querySelector('#tBackup')?.addEventListener('click', () => window.WANav.navigate('backups'));
+        <section class="settings-group" style="margin-top:16px;">
+          <div class="settings-group-label">Import &amp; Creator</div>
+          <div class="settings-card-list">
+            <button type="button" class="setting-card" id="tImportZip">
+              <div class="setting-icon">${svg('upload', 20)}</div>
+              <div class="setting-body"><div class="setting-title">Import ZIP / Folder</div><div class="setting-desc">Safely extract a website into WA Builder Project</div></div>
+              <span class="setting-trailing">${svg('chevronRight', 18)}</span>
+            </button>
+            <button type="button" class="setting-card" id="tDevProfile">
+              <div class="setting-icon">${svg('user', 20)}</div>
+              <div class="setting-body"><div class="setting-title">Developer Profile</div><div class="setting-desc">NIHAD AHMED &mdash; Creator of WA Builder Studio</div></div>
+              <span class="setting-trailing">${svg('chevronRight', 18)}</span>
+            </button>
+          </div>
+        </section>
+      `;
 
-    container.querySelector('#tRegex')?.addEventListener('click', () => window.WADevToolsPro.openRegexModal());
-    container.querySelector('#tJson')?.addEventListener('click', () => window.WADevToolsPro.openJsonModal());
-    container.querySelector('#tEncode')?.addEventListener('click', () => window.WADevToolsPro.openEncoderModal());
-    container.querySelector('#tShadow')?.addEventListener('click', () => window.WADevToolsPro.openShadowModal());
-    container.querySelector('#tFlexbox')?.addEventListener('click', () => window.WADevToolsPro.openFlexboxModal());
-    container.querySelector('#tQr')?.addEventListener('click', () => window.WADevToolsPro.openQrModal());
-    container.querySelector('#tSeo')?.addEventListener('click', () => window.WADevToolsPro.openSeoModal());
-    container.querySelector('#tDocs')?.addEventListener('click', () => window.WADevToolsPro.openDocsModal());
-    container.querySelector('#tColorTool')?.addEventListener('click', () => window.WADevTools.openColorGradientTool(null));
-    container.querySelector('#tSnippets')?.addEventListener('click', () => window.WADevTools.openSnippetsLibrary(null));
+      container.querySelector('#toolsTermBtn')?.addEventListener('click', () => window.WANav.navigate('terminal', { projectName: activeProj }));
+      container.querySelector('#tBuildApk')?.addEventListener('click', () => window.WANav.navigate('apkbuilder', { projectName: activeProj }));
+      container.querySelector('#hubSearch')?.addEventListener('input', (e) => {
+        hubQuery = e.target.value;
+        const pos = e.target.selectionStart;
+        paint();
+        const inp = container.querySelector('#hubSearch');
+        if (inp) { inp.focus(); inp.setSelectionRange(pos, pos); }
+      });
+      container.querySelectorAll('[data-hub-cat]').forEach((b) => {
+        b.addEventListener('click', () => { haptic('light'); hubCat = b.getAttribute('data-hub-cat'); paint(); });
+      });
+      container.querySelectorAll('[data-hub-tool]').forEach((b) => {
+        b.addEventListener('click', () => {
+          haptic('light');
+          const tool = TOOLS.find((x) => x.id === b.getAttribute('data-hub-tool'));
+          if (tool) tool.run();
+        });
+      });
+      container.querySelector('#tImportZip')?.addEventListener('click', () => window.WAProjects.openImportSheet());
+      container.querySelector('#tDevProfile')?.addEventListener('click', () => window.WANav.navigate('developer'));
+    };
 
-    container.querySelector('#tImportZip')?.addEventListener('click', () => window.WAProjects.openImportSheet());
-    container.querySelector('#tGitClone')?.addEventListener('click', () => window.WAApp.openCloneGitDialog());
-    container.querySelector('#tDevProfile')?.addEventListener('click', () => window.WANav.navigate('developer'));
+    paint();
   }
 
   window.WATools = {

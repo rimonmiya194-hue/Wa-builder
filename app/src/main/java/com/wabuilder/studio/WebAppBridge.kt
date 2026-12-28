@@ -643,6 +643,37 @@ class WebAppBridge(
         }
       }
 
+      "copyBundledAssetToProject" -> {
+        scope.launch(Dispatchers.IO) {
+          val pName = payload.optString("projectName", "")
+          val assetPath = payload.optString("assetPath", "").trim().removePrefix("/")
+          val targetFolder = payload.optString("targetFolder", "assets").trim().trim('/')
+          val isAllowed = (assetPath.startsWith("img/") || assetPath.startsWith("fonts/")) &&
+            !assetPath.contains("..") && !assetPath.contains("\\") && assetPath.isNotBlank()
+          if (!isAllowed || pName.isBlank()) {
+            callbacks.emitCallback(requestId, JSONObject().put("ok", false).put("error", "Invalid asset or project."))
+            return@launch
+          }
+          val res = runCatching {
+            if (targetFolder.isNotEmpty()) {
+              var curParent = ""
+              for (seg in targetFolder.split('/').filter { it.isNotBlank() && it != "." && it != ".." }) {
+                fileOps.createFolder(pName, curParent, seg)
+                curParent = if (curParent.isEmpty()) seg else "$curParent/$seg"
+              }
+            }
+            val fileName = assetPath.substringAfterLast('/')
+            val mime = StorageManager.guessMimeType(fileName)
+            context.assets.open(assetPath).use { input ->
+              fileOps.importStreamIntoProject(pName, targetFolder, fileName, mime, input)
+            }
+          }.getOrElse { err ->
+            JSONObject().put("ok", false).put("error", err.message ?: "Failed to copy bundled asset.")
+          }
+          callbacks.emitCallback(requestId, res)
+        }
+      }
+
       // === Real Android Notifications & FCM Config Check ===
       "getNotificationStatus" -> {
         callbacks.emitCallback(requestId, notifications.getStatusJson())

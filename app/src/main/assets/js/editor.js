@@ -43,8 +43,50 @@
     return getSettings().editorLineNumbers !== false;
   }
 
+  const FONT_OPTIONS = [
+    { id: 'system', label: 'System Mono', css: 'monospace' },
+    { id: 'jetbrains', label: 'JetBrains Mono', css: "'JetBrainsMono', monospace" },
+    { id: 'firacode', label: 'Fira Code', css: "'FiraCode', monospace" },
+    { id: 'sourcecode', label: 'Source Code Pro', css: "'SourceCodePro', monospace" }
+  ];
+
+  function getFontFamily() {
+    const raw = getSettings().editorFontFamily || 'system';
+    return FONT_OPTIONS.some((f) => f.id === raw) ? raw : 'system';
+  }
+
+  function getFontLabel(id) {
+    return (FONT_OPTIONS.find((f) => f.id === id) || FONT_OPTIONS[0]).label;
+  }
+
+  function getTabSize() {
+    return Number(getSettings().editorTabSize) === 4 ? 4 : 2;
+  }
+
+  function getLineHeight() {
+    const lh = Number(getSettings().editorLineHeight);
+    return lh >= 1.2 && lh <= 2.4 ? lh : 1.5;
+  }
+
   function isAutoSave() {
     return getSettings().editorAutosave !== false;
+  }
+
+  function buildCmOptions(language) {
+    return {
+      language: language || 'text',
+      dark: isDarkMode(),
+      fontSize: Number(getSettings().editorFontSize) || 14,
+      fontFamily: getFontFamily(),
+      lineHeight: getLineHeight(),
+      lineNumbers: isLineNumbers(),
+      wordWrap: isWordWrap(),
+      autoCloseBrackets: true,
+      autoCloseTags: true,
+      autoIndent: true,
+      syntaxHighlighting: true,
+      tabSize: getTabSize()
+    };
   }
 
   function getSymbolTokens() {
@@ -140,20 +182,8 @@
       return;
     }
 
-    const opts = {
-      language: tab.language || 'text',
-      dark: isDarkMode(),
-      fontSize: Number(getSettings().editorFontSize) || 14,
-      fontFamily: 'system',
-      lineHeight: 1.5,
-      lineNumbers: isLineNumbers(),
-      wordWrap: isWordWrap(),
-      autoCloseBrackets: true,
-      autoCloseTags: true,
-      autoIndent: true,
-      syntaxHighlighting: true,
-      tabSize: 2
-    };
+    document.body.setAttribute('data-ed-font', getFontFamily());
+    const opts = buildCmOptions(tab.language);
 
     if (cmHandle) {
       suppressChange = true;
@@ -721,25 +751,47 @@
     } else {
       window.WAApp.getState().settings[key] = nextVal;
     }
-    if (cmHandle && (key === 'editorWordWrap' || key === 'editorLineNumbers')) {
+    if (key === 'editorFontFamily') {
+      document.body.setAttribute('data-ed-font', getFontFamily());
+    }
+    if (cmHandle && (key === 'editorWordWrap' || key === 'editorLineNumbers' || key === 'editorTabSize' || key === 'editorLineHeight' || key === 'editorFontFamily' || key === 'editorFontSize')) {
       const tab = currentTab();
-      cmHandle.applyOptions({
-        language: tab?.language || 'text',
-        dark: isDarkMode(),
-        fontSize: Number(getSettings().editorFontSize) || 14,
-        fontFamily: 'system',
-        lineHeight: 1.5,
-        lineNumbers: isLineNumbers(),
-        wordWrap: isWordWrap(),
-        autoCloseBrackets: true,
-        autoCloseTags: true,
-        autoIndent: true,
-        syntaxHighlighting: true,
-        tabSize: 2
-      });
+      cmHandle.applyOptions(buildCmOptions(tab?.language || 'text'));
     }
     updateStatusBar();
-    toast(`${label}: ${nextVal ? 'On' : 'Off'}`);
+    const displayVal = typeof nextVal === 'boolean' ? (nextVal ? 'On' : 'Off') : String(nextVal);
+    toast(`${label}: ${displayVal}`);
+  }
+
+  function openFontFamilyDialog() {
+    const current = getFontFamily();
+    openModal({
+      title: 'Editor Font Family',
+      bodyHtml: `
+        <div class="hw-menu-list">
+          ${FONT_OPTIONS.map((f) => `
+            <button type="button" class="hw-menu-item" data-pick-ed-font="${f.id}" style="justify-content:space-between;${f.id === current ? 'border-color:var(--primary);background:var(--primary-soft);' : ''}">
+              <span style="display:flex;flex-direction:column;align-items:flex-start;gap:2px;">
+                <span style="font-weight:700;">${escapeHtml(f.label)}</span>
+                <span style="font-family:${f.css};font-size:12px;color:var(--text-sub);">const app = () => 'WA Studio';</span>
+              </span>
+              ${f.id === current ? `<span style="color:var(--primary);">${svg('check', 18, 2.5)}</span>` : ''}
+            </button>
+          `).join('')}
+        </div>
+      `,
+      footerHtml: `<button type="button" class="hw-dlg-btn" data-action="close">CLOSE</button>`,
+      onMount(el, h) {
+        el.querySelector('[data-action="close"]')?.addEventListener('click', () => h.close());
+        el.querySelectorAll('[data-pick-ed-font]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const val = btn.getAttribute('data-pick-ed-font') || 'system';
+            h.close();
+            await toggleSetting('editorFontFamily', val, 'Font');
+          });
+        });
+      }
+    });
   }
 
   function openOverflowMenu(anchorEl) {
@@ -766,9 +818,11 @@
         }
       },
       { label: 'Find & Replace', onClick: () => { findBarOpen = true; renderFindBar(); } },
+      { label: `Editor Font: ${getFontLabel(getFontFamily())}`, onClick: openFontFamilyDialog },
       { label: `Word Wrap: ${isWordWrap() ? 'On' : 'Off'}`, onClick: () => toggleSetting('editorWordWrap', !isWordWrap(), 'Word Wrap') },
       { label: `Line Numbers: ${isLineNumbers() ? 'On' : 'Off'}`, onClick: () => toggleSetting('editorLineNumbers', !isLineNumbers(), 'Line Numbers') },
       { label: `Auto-Save: ${isAutoSave() ? 'On' : 'Off'}`, onClick: () => toggleSetting('editorAutosave', !isAutoSave(), 'Auto-Save') },
+      { label: 'Asset Library', onClick: async () => { await saveAllDirty(); window.WANav.navigate('assetlib'); } },
       { label: 'Open Terminal', onClick: async () => { await saveAllDirty(); window.WANav.navigate('terminal', { projectName: activeProject }); } },
       {
         label: 'Offline Docs',
@@ -809,6 +863,7 @@
     funcMode = false;
     findBarOpen = false;
     drawerOpen = false;
+    document.body.setAttribute('data-ed-font', getFontFamily());
 
     container.innerHTML = `
       <div class="hw-editor-screen">
