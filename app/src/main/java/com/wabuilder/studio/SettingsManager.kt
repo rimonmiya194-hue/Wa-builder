@@ -9,7 +9,7 @@ class SettingsManager(private val context: Context) {
   private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
   var theme: String
-    get() = prefs.getString(KEY_THEME, "dark") ?: "dark"
+    get() = prefs.getString(KEY_THEME, "light") ?: "light"
     set(value) {
       val normalized = when (value) {
         "dark", "system" -> value

@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Code Editor</title>
+  <style>
+    @font-face {
+      font-family: 'SourceCodePro';
+      src: url('fonts/source_code_pro.ttf') format('truetype');
+      font-weight: 400 700;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: 'JetBrainsMono';
+      src: url('fonts/jetbrains_mono.ttf') format('truetype');
+      font-weight: 400 700;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: 'FiraCode';
+      src: url('fonts/fira_code.ttf') format('truetype');
+      font-weight: 400 700;
+      font-display: swap;
+    }
+
+    html, body, #editorRoot {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #FFFFFF;
+      color: #111827;
+      font-family: 'SourceCodePro', monospace;
+    }
+    body.dark, body.dark #editorRoot {
+      background: #141414;
+      color: #F3F4F6;
+    }
+    .cm-editor {
+      height: 100% !important;
+      width: 100% !important;
+      font-size: var(--ed-font-size, 14px);
+    }
+    .cm-scroller {
+      overflow: auto !important;
+      font-family: var(--ed-font-family, 'SourceCodePro', monospace) !important;
+      line-height: var(--ed-line-height, 1.55) !important;
+    }
+    .cm-content, .cm-gutters {
+      font-family: var(--ed-font-family, 'SourceCodePro', monospace) !important;
+    }
+    body:not(.dark) .cm-gutters {
+      background: #F7F7F8 !important;
+      color: #9CA3AF !important;
+      border-right: 1px solid #E5E7EB !important;
+    }
+    body.dark .cm-gutters {
+      background: #1A1A1A !important;
+      color: #6B7280 !important;
+      border-right: 1px solid #2A2A2A !important;
+    }
+    .cm-editor.cm-focused {
+      outline: none !important;
+    }
+  </style>
+</head>
+<body>
+  <div id="editorRoot"></div>
+  <script src="vendor/codemirror.bundle.js"></script>
+  <script>
+    (function () {
+      const root = document.getElementById('editorRoot');
+      let handle = null;
+      let suppress = false;
+      let currentOpts = {
+        language: 'html',
+        dark: false,
+        fontSize: 14,
+        fontFamily: 'sourcecode',
+        lineHeight: 1.55,
+        lineNumbers: true,
+        wordWrap: true,
+        autoCloseBrackets: true,
+        autoCloseTags: true,
+        autoIndent: true,
+        syntaxHighlighting: true,
+        tabSize: 2
+      };
+
+      const FONT_MAP = {
+        sourcecode: "'SourceCodePro', monospace",
+        jetbrains: "'JetBrainsMono', monospace",
+        firacode: "'FiraCode', monospace",
+        system: "monospace"
+      };
+
+      function applyCssVars(opts) {
+        document.body.classList.toggle('dark', !!opts.dark);
+        document.documentElement.style.setProperty('--ed-font-size', (Number(opts.fontSize) || 14) + 'px');
+        document.documentElement.style.setProperty('--ed-line-height', String(Number(opts.lineHeight) || 1.55));
+        document.documentElement.style.setProperty('--ed-font-family', FONT_MAP[opts.fontFamily] || FONT_MAP.sourcecode);
+      }
+
+      function ensureEditor(text) {
+        applyCssVars(currentOpts);
+        if (!window.WACM || typeof window.WACM.createEditor !== 'function') {
+          root.innerHTML = '<div style="padding:16px;color:#DC2626;font-family:sans-serif;">CodeMirror bundle failed to load.</div>';
+          return;
+        }
+        if (handle) {
+          suppress = true;
+          handle.applyOptions(currentOpts);
+          handle.setValue(text || '');
+          suppress = false;
+          return;
+        }
+        handle = window.WACM.createEditor(root, text || '', currentOpts, {
+          onChange: function (val) {
+            if (suppress) return;
+            if (window.AndroidEditor && window.AndroidEditor.onChange) {
+              window.AndroidEditor.onChange(val);
+            }
+          },
+          onCursor: function (pos) {
+            if (pos && window.AndroidEditor && window.AndroidEditor.onCursor) {
+              window.AndroidEditor.onCursor(Number(pos.line) || 1, Number(pos.col) || 1);
+            }
+          }
+        });
+      }
+
+      function basicFormat(code, lang) {
+        if (!code) return '';
+        if (lang === 'json') {
+          try { return JSON.stringify(JSON.parse(code), null, currentOpts.tabSize === 4 ? 4 : 2); } catch (_e) { return code; }
+        }
+        const indentUnit = currentOpts.tabSize === 4 ? '    ' : '  ';
+        if (lang === 'html' || lang === 'xml' || lang === 'svg') {
+          const voidTags = /^(area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)$/i;
+          const tokens = code.replace(/>\s+</g, '><').split(/(<[^>]+>)/g).map((s) => s.trim()).filter(Boolean);
+          let depth = 0;
+          const out = [];
+          for (const tok of tokens) {
+            if (/^<\/[^>]+>/.test(tok)) {
+              depth = Math.max(0, depth - 1);
+              out.push(indentUnit.repeat(depth) + tok);
+            } else if (/^<[^!?][^>]*\/>$/.test(tok) || /^<[!?]/.test(tok)) {
+              out.push(indentUnit.repeat(depth) + tok);
+            } else if (/^<([a-zA-Z0-9-]+)[^>]*>$/.test(tok)) {
+              const m = tok.match(/^<([a-zA-Z0-9-]+)/);
+              out.push(indentUnit.repeat(depth) + tok);
+              if (m && !voidTags.test(m[1])) depth++;
+            } else {
+              out.push(indentUnit.repeat(depth) + tok);
+            }
+          }
+          return out.join('\n');
+        }
+        // Brace-based beautify for CSS / JS / PHP / TS / SCSS
+        let depth = 0;
+        const lines = code.replace(/\r\n/g, '\n').split('\n');
+        const out = [];
+        for (const raw of lines) {
+          const t = raw.trim();
+          if (!t) { out.push(''); continue; }
+          if (/^[}\])]/.test(t)) depth = Math.max(0, depth - 1);
+          out.push(indentUnit.repeat(depth) + t);
+          const opens = (t.match(/[{]/g) || []).length;
+          const closes = (t.match(/[}]/g) || []).length;
+          if (/^[}\])]/.test(t)) depth += Math.max(0, opens);
+          else depth = Math.max(0, depth + opens - closes);
+        }
+        return out.join('\n');
+      }
+
+      window.EditorHost = {
+        load: function (text, optsJson) {
+          try {
+            const parsed = typeof optsJson === 'string' ? JSON.parse(optsJson) : (optsJson || {});
+            currentOpts = Object.assign({}, currentOpts, parsed);
+          } catch (_e) {}
+          ensureEditor(text || '');
+        },
+        setOptions: function (optsJson) {
+          try {
+            const parsed = typeof optsJson === 'string' ? JSON.parse(optsJson) : (optsJson || {});
+            currentOpts = Object.assign({}, currentOpts, parsed);
+          } catch (_e) {}
+          applyCssVars(currentOpts);
+          if (handle) handle.applyOptions(currentOpts);
+        },
+        getValue: function () {
+          return handle ? handle.getValue() : '';
+        },
+        setValue: function (text) {
+          if (!handle) { ensureEditor(text || ''); return; }
+          suppress = true;
+          handle.setValue(text || '');
+          suppress = false;
+        },
+        insert: function (text) {
+          if (!handle) return;
+          handle.insertText(text);
+          handle.focus();
+        },
+        undo: function () { if (handle) { handle.undo(); handle.focus(); } },
+        redo: function () { if (handle) { handle.redo(); handle.focus(); } },
+        goToLine: function (lineNum) {
+          if (!handle || !handle.view) return;
+          const doc = handle.view.state.doc;
+          const target = Math.max(1, Math.min(doc.lines, Number(lineNum) || 1));
+          const ln = doc.line(target);
+          handle.view.dispatch({ selection: { anchor: ln.from }, scrollIntoView: true });
+          handle.focus();
+        },
+        findNext: function (needle) {
+          if (!needle || !handle || !handle.view) return false;
+          const view = handle.view;
+          const text = view.state.doc.toString();
+          const from = view.state.selection.main.to;
+          const lowerText = text.toLowerCase();
+          const lowerNeedle = needle.toLowerCase();
+          let idx = lowerText.indexOf(lowerNeedle, from);
+          let wrapped = false;
+          if (idx === -1) { idx = lowerText.indexOf(lowerNeedle, 0); wrapped = true; }
+          if (idx === -1) {
+            if (window.AndroidEditor && window.AndroidEditor.onFindStatus) window.AndroidEditor.onFindStatus('Not found.');
+            return false;
+          }
+          view.dispatch({ selection: { anchor: idx, head: idx + needle.length }, scrollIntoView: true });
+          view.focus();
+          if (wrapped && window.AndroidEditor && window.AndroidEditor.onFindStatus) window.AndroidEditor.onFindStatus('Find finished.');
+          return true;
+        },
+        replaceAll: function (needle, replacement) {
+          if (!needle || !handle) return 0;
+          const cur = handle.getValue();
+          const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const re = new RegExp(escaped, 'gi');
+          let count = 0;
+          const next = cur.replace(re, function () { count++; return replacement; });
+          if (count > 0) {
+            handle.setValue(next);
+            if (window.AndroidEditor && window.AndroidEditor.onChange) window.AndroidEditor.onChange(next);
+          }
+          if (window.AndroidEditor && window.AndroidEditor.onFindStatus) {
+            window.AndroidEditor.onFindStatus(count > 0 ? ('Replaced ' + count + ' match(es).') : 'Cannot replace.');
+          }
+          return count;
+        },
+        format: function () {
+          if (!handle) return;
+          const cur = handle.getValue();
+          const next = basicFormat(cur, currentOpts.language);
+          if (next !== cur) {
+            handle.setValue(next);
+            if (window.AndroidEditor && window.AndroidEditor.onChange) window.AndroidEditor.onChange(next);
+          }
+        },
+        moveCursor: function (delta) {
+          if (!handle || !handle.view) return;
+          const view = handle.view;
+          const cur = view.state.selection.main.head;
+          const next = Math.max(0, Math.min(view.state.doc.length, cur + Number(delta || 0)));
+          view.dispatch({ selection: { anchor: next }, scrollIntoView: true });
+          view.focus();
+        },
+        focus: function () { if (handle) handle.focus(); }
+      };
+
+      if (window.AndroidEditor && window.AndroidEditor.onReady) {
+        window.AndroidEditor.onReady();
+      }
+    })();
+  </script>
+</body>
+</html>
